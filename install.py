@@ -20,6 +20,66 @@ DATA = BASE / "team-knowledge"
 KIT = "Team-Knowledge-Mac"
 
 
+BIN = Path.home() / ".local/bin"
+SHELL_PATH = os.environ.get("DS_CALLER_PATH", os.environ["PATH"])
+PATH_LINE = 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$PATH:$HOME/.local/bin" ;; esac'
+# Short, stable launchers follow updates and rollback. Never look up a program inside a project.
+COMMANDS = {
+    "ck": 'export DS_CLI_NAME=ck\nexec "$HOME/ds-work/current/ds-preview" "$@"',
+    "tk": 'if [ "${DS_TK:-}" -ef "$0" ]; then unset DS_TK; fi\nexec "$HOME/ds-work/current/tk" "$@"',
+}
+
+
+def pending_commands():
+    """Check both names before writing either. Never replace or shadow someone else's tool."""
+    pending = {}
+    for name, launch in COMMANDS.items():
+        path = BIN / name
+        body = ("#!/bin/sh\nset -eu\n" + launch + "\n").encode()
+        existing = shutil.which(name, path=SHELL_PATH)
+        if existing and Path(existing).absolute() != path:
+            raise ValueError(
+                f"{name} at {existing} was not replaced. Resolve the PATH conflict and retry."
+            )
+        if not path.exists() and not path.is_symlink():
+            pending[path] = body
+        elif (
+            path.is_symlink()
+            or not path.is_file()
+            or path.stat().st_size != len(body)
+            or path.read_bytes() != body
+            or not os.access(path, os.X_OK)
+        ):
+            raise ValueError(
+                f"{path} was not replaced. Move your existing {name} aside to use this name."
+            )
+    return pending
+
+
+def setup_path():
+    """Add the user bin to future interactive zsh sessions only if needed."""
+    if any(Path(p) == BIN for p in SHELL_PATH.split(os.pathsep)):
+        return
+    rc = Path(os.getenv("ZDOTDIR") or Path.home()) / ".zshrc"
+    if rc.is_absolute() and not rc.is_symlink() and (not rc.exists() or rc.is_file()):
+        try:
+            if (
+                not rc.exists()
+                or PATH_LINE.encode() not in rc.read_bytes().splitlines()
+            ):
+                flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+                with os.fdopen(os.open(rc, flags, 0o600), "ab") as stream:
+                    stream.write(("\n" + PATH_LINE + "\n").encode())
+            print("Open a new Terminal tab to use ck and tk.")
+            return
+        except OSError as exc:
+            print(f"Could not configure {rc}: {exc}", file=sys.stderr)
+    print(
+        'Add this line to your shell settings: export PATH="$PATH:$HOME/.local/bin"',
+        file=sys.stderr,
+    )
+
+
 def run(*args, cwd=BASE, env=None):
     return subprocess.check_output(args, cwd=cwd, text=True, env=env).strip()
 
@@ -122,6 +182,7 @@ def switch(target):
 
 def install(args):
     old = active()
+    pending = {} if args.rollback else pending_commands()
     legacy = BASE / KIT / "team-knowledge"
     data = (
         DATA
@@ -177,6 +238,7 @@ def install(args):
             and (intact(old) or len(old.name) == 16)
         ):
             prior.write_text(json.dumps({"name": old.name, "digest": fingerprint(old)}))
+        added = []
         switched = False
         try:
             if args.agents:
@@ -202,18 +264,32 @@ def install(args):
             if old != release and not switched:
                 switch(release)
                 switched = True
+            if pending:
+                BIN.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=BIN) as staging:
+                    for path, body in pending.items():
+                        staged = Path(staging) / path.name
+                        staged.write_bytes(body)
+                        staged.chmod(0o700)
+                        os.link(staged, path)
+                        added.append((path, staged.stat().st_ino))
             if prior.exists():
                 os.replace(prior, PREVIOUS)
         except BaseException:
+            for path, inode in added:
+                if path.exists() and path.lstat().st_ino == inode:
+                    path.unlink()
             if switched:
                 if old:
                     switch(old)
                 else:
                     CURRENT.unlink()
             raise
+    if not args.rollback:
+        setup_path()
     print(f"Ready. Your wiki: {DATA}")
-    print("Open the tool: cd ~ && ./ds-work/current/ds-preview /")
-    print("Open the website: ~/ds-work/current/tk open --port 0")
+    print("Project menu: ck")
+    print("Team wiki: tk open")
 
 
 def main():
