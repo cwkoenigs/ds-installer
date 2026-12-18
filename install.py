@@ -6,17 +6,32 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-BASE = Path.home() / "ds-work"
+# install.sh captures the caller's actual folder before entering the distribution checkout.
+WORKSPACE = Path(os.environ.get("DS_INSTALL_ROOT", Path.cwd()))
+BASE = WORKSPACE / "ds-work"
+LOCAL_BIN = BASE / "bin"
+IN_GIT = any((folder / ".git").exists() for folder in (WORKSPACE, *WORKSPACE.parents))
+# Keep the old layout for home installations. Contain data inside an ignored
+# tree when invoked inside the installer checkout, never among tracked sources.
+CONTAINED = IN_GIT or WORKSPACE == Path.home().resolve()
+PROJECTS = BASE / "projects" if CONTAINED else WORKSPACE
 RELEASES = BASE / "releases"
 CURRENT = BASE / "current"
 PREVIOUS = BASE / ".previous.json"
-DATA = BASE / "team-knowledge"
+DATA = (BASE if CONTAINED else WORKSPACE) / "team-knowledge"
+if (
+    (WORKSPACE / ".git").exists()
+    and (WORKSPACE / "knowledge.toml").is_file()
+    and (WORKSPACE / "state/manifest.json").is_file()
+):
+    DATA = WORKSPACE
 KIT = "Team-Knowledge-Mac"
 
 
@@ -24,36 +39,81 @@ BIN = Path.home() / ".local/bin"
 SHELL_PATH = os.environ.get("DS_CALLER_PATH", os.environ["PATH"])
 PATH_LINE = 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$PATH:$HOME/.local/bin" ;; esac'
 # Short, stable launchers follow updates and rollback. Never look up a program inside a project.
-COMMANDS = {
+LEGACY = {
     "ck": 'export DS_CLI_NAME=ck\nexec "$HOME/ds-work/current/ds-preview" "$@"',
     "tk": 'if [ "${DS_TK:-}" -ef "$0" ]; then unset DS_TK; fi\nexec "$HOME/ds-work/current/tk" "$@"',
 }
 
 
-def pending_commands():
-    """Check both names before writing either. Never replace or shadow someone else's tool."""
-    pending = {}
-    for name, launch in COMMANDS.items():
-        path = BIN / name
-        body = ("#!/bin/sh\nset -eu\n" + launch + "\n").encode()
-        existing = shutil.which(name, path=SHELL_PATH)
-        if existing and Path(existing).absolute() != path:
-            raise ValueError(
-                f"{name} at {existing} was not replaced. Resolve the PATH conflict and retry."
+def launcher(name, base):
+    """A relocatable choice of workspace, independent of the caller's later cwd."""
+    target = base / "current" / ("tk" if name == "tk" else "ds-preview")
+    prefix = LEGACY[name].split("\n", 1)[0]
+    return (
+        f'#!/bin/sh\nset -eu\n{prefix}\nexec {shlex.quote(str(target))} "$@"\n'.encode()
+    )
+
+
+def check_command(path, name, *, shortcut=False):
+    """Recognize only exact installer-owned files; never adopt other commands."""
+    if not path.exists() and not path.is_symlink():
+        return None
+    if shortcut and path.is_symlink():
+        target = Path(os.readlink(path))
+        if (
+            target.is_absolute()
+            and target.parts[-3:] == ("ds-work", "bin", name)
+            and not target.is_symlink()
+            and (
+                not target.exists()
+                or (
+                    target.is_file()
+                    and target.read_bytes() == launcher(name, target.parent.parent)
+                )
             )
-        if not path.exists() and not path.is_symlink():
-            pending[path] = body
-        elif (
-            path.is_symlink()
-            or not path.is_file()
-            or path.stat().st_size != len(body)
-            or path.read_bytes() != body
-            or not os.access(path, os.X_OK)
         ):
+            return target
+    if not path.is_symlink() and path.is_file() and os.access(path, os.X_OK):
+        expected = (
+            ("#!/bin/sh\nset -eu\n" + LEGACY[name] + "\n").encode()
+            if shortcut
+            else launcher(name, BASE)
+        )
+        if path.stat().st_size == len(expected) and path.read_bytes() == expected:
+            return expected
+    raise ValueError(f"{path} was not replaced. Another command uses that name.")
+
+
+def pending_commands(local):
+    pending = {}
+    for name in LEGACY:
+        dest = LOCAL_BIN / name
+        if check_command(dest, name) is None:
+            pending[dest] = (None, launcher(name, BASE))
+        if local:
+            continue
+        path = BIN / name
+        existing = shutil.which(name, path=SHELL_PATH)
+        if existing and Path(existing).absolute() not in (path, dest):
             raise ValueError(
-                f"{path} was not replaced. Move your existing {name} aside to use this name."
+                f"{name} at {existing} was not replaced. Resolve the PATH conflict or use --local."
             )
+        old = check_command(path, name, shortcut=True)
+        if old != dest:
+            pending[path] = (old, dest)
     return pending
+
+
+def replace_command(path, value):
+    """Replace an owned shortcut atomically, including when rolling a failed install back."""
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp) / path.name
+        if isinstance(value, Path):
+            staged.symlink_to(value)
+        else:
+            staged.write_bytes(value)
+            staged.chmod(0o700)
+        os.replace(staged, path)
 
 
 def setup_path():
@@ -140,6 +200,7 @@ def build(identity, data):
     (release / "tk").chmod(0o700)
     (release / "ds-preview").symlink_to("tk")
     (release / "team-knowledge").symlink_to(DATA)
+    (release / "project-parent").write_text(str(PROJECTS) + "\n")
     run("sh", app / "Setup.command", env={**os.environ, "UV_LINK_MODE": "copy"})
     if data is None:
         with tempfile.TemporaryDirectory(dir=BASE) as temp:
@@ -182,25 +243,38 @@ def switch(target):
 
 def install(args):
     old = active()
-    pending = {} if args.rollback else pending_commands()
+    pending = {} if args.rollback else pending_commands(args.local)
     legacy = BASE / KIT / "team-knowledge"
     data = (
         DATA
         if DATA.exists() or DATA.is_symlink()
         else legacy
-        if legacy.parent.exists()
+        if CONTAINED and legacy.parent.exists()
         else None
     )
-    if DATA.is_symlink() and DATA.resolve() != legacy.resolve():
+    if DATA.is_symlink() and (not CONTAINED or DATA.resolve() != legacy.resolve()):
         raise ValueError(
             f"Unexpected wiki link at {DATA}. Verify its location before setup."
         )
     if data is None and (old or args.rollback):
         raise ValueError("Existing wiki missing. Restore it before updating.")
+    if old and (old / "team-knowledge").is_symlink():
+        linked = (old / "team-knowledge").readlink()
+        if linked != DATA and linked in (
+            WORKSPACE,
+            BASE / "team-knowledge",
+            WORKSPACE / "team-knowledge",
+        ):
+            raise ValueError(
+                "The workspace layout changed. Check the original wiki location before updating."
+            )
     if data and (
         not (data / ".git").exists() or not (data / "knowledge.toml").is_file()
     ):
-        raise ValueError(f"Expected an initialized wiki at {data}. Nothing replaced.")
+        raise ValueError(
+            f"Expected an initialized Team Knowledge checkout at {data}. Nothing replaced. "
+            "For an empty or unrelated repository, run setup in a separate folder, then use tk connect."
+        )
     if args.rollback:
         if not PREVIOUS.is_file() or PREVIOUS.is_symlink():
             raise ValueError("No previous release is available.")
@@ -241,14 +315,19 @@ def install(args):
         added = []
         switched = False
         try:
-            if args.agents:
-                # Stable launcher names must exist when installing the skill. On updates
-                # check both profiles first, while the known-good tools are still active.
-                if not all(
-                    os.access(CURRENT / cmd, os.X_OK) for cmd in ("tk", "ds-preview")
+            if old != release:
+                switch(release)
+                switched = True
+            for path, (before, after) in pending.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if (
+                    check_command(path, path.name, shortcut=path.parent == BIN)
+                    != before
                 ):
-                    switch(release)
-                    switched = True
+                    raise ValueError(f"{path} changed during setup. Retry.")
+                replace_command(path, after)
+                added.append((path, before, path.lstat().st_ino))
+            if args.agents:
                 app = release / KIT
                 print(
                     run(
@@ -256,38 +335,62 @@ def install(args):
                         "-EsB",
                         app / "team-knowledge/team.py",
                         "install-agent",
+                        "--repin",
                         "--ds",
                         CURRENT / "ds-preview",
                         env=dict(os.environ, DS_TK=str(CURRENT / "tk")),
                     )
                 )
-            if old != release and not switched:
-                switch(release)
-                switched = True
-            if pending:
-                BIN.mkdir(parents=True, exist_ok=True)
-                with tempfile.TemporaryDirectory(dir=BIN) as staging:
-                    for path, body in pending.items():
-                        staged = Path(staging) / path.name
-                        staged.write_bytes(body)
-                        staged.chmod(0o700)
-                        os.link(staged, path)
-                        added.append((path, staged.stat().st_ino))
             if prior.exists():
                 os.replace(prior, PREVIOUS)
         except BaseException:
-            for path, inode in added:
-                if path.exists() and path.lstat().st_ino == inode:
-                    path.unlink()
+            for path, before, inode in reversed(added):
+                if (
+                    path.exists() or path.is_symlink()
+                ) and path.lstat().st_ino == inode:
+                    if before is None:
+                        path.unlink()
+                    else:
+                        replace_command(path, before)
             if switched:
                 if old:
                     switch(old)
                 else:
                     CURRENT.unlink()
             raise
-    if not args.rollback:
+    if not args.rollback and not args.local:
         setup_path()
+    if not args.agents and not args.local:
+        for profile in (
+            Path.home() / ".agents",
+            Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"),
+        ):
+            skill = profile / "skills/team-knowledge/SKILL.md"
+            try:
+                if (
+                    skill.is_file()
+                    and not skill.is_symlink()
+                    and shlex.quote(str(CURRENT / "ds-preview"))
+                    not in skill.read_text()
+                ):
+                    print(
+                        "Your agent skill was not switched. Rerun this installer with --agents to update an unmodified skill."
+                    )
+                    break
+            except (OSError, UnicodeError):
+                print(
+                    "Could not check your agent integration. No agent settings changed."
+                )
+                break
+    print(f"Workspace: {WORKSPACE}")
+    print(f"Default project folder: {PROJECTS} (unless you configured another parent)")
     print(f"Ready. Your wiki: {DATA}")
+    on_path = all(
+        (BIN / name).is_symlink() and (BIN / name).readlink() == LOCAL_BIN / name
+        for name in LEGACY
+    )
+    if args.local or not on_path:
+        print(f'Use in this tab: export PATH={shlex.quote(str(LOCAL_BIN))}:"$PATH"')
     print("Project menu: ck")
     print("Team wiki: tk open  ·  Register a wiki URL: tk connect")
 
@@ -298,25 +401,59 @@ def main():
     group.add_argument(
         "--agents",
         action="store_true",
-        help="Also install the optional coding assistant skill.",
+        help="Install or redirect unmodified coding assistant skills to this workspace.",
     )
     group.add_argument(
         "--rollback",
         action="store_true",
         help="Restore the previous tools, not previous wiki data.",
     )
+    group.add_argument(
+        "--local",
+        action="store_true",
+        help="Keep commands local; do not change PATH or agent profiles.",
+    )
     args = parser.parse_args()
-    BASE.mkdir(exist_ok=True)
     if (
-        subprocess.run(
-            ["git", "rev-parse", "--git-dir"],
-            cwd=BASE,
-            capture_output=True,
-            check=False,
-        ).returncode
-        == 0
+        not WORKSPACE.is_absolute()
+        or not WORKSPACE.is_dir()
+        or not str(WORKSPACE).isprintable()
     ):
-        raise ValueError("Install outside a Git checkout.")
+        raise ValueError("Run setup from an existing folder with a printable path.")
+    if args.rollback and not PREVIOUS.is_file():
+        raise ValueError(
+            f"No previous release in {WORKSPACE}. Run rollback from the original install folder."
+        )
+    if BASE.is_symlink() or LOCAL_BIN.is_symlink() or (BASE / ".git").exists():
+        raise ValueError(f"Unexpected linked or versioned tool directory: {BASE}")
+    if (
+        BASE.exists()
+        and any(BASE.iterdir())
+        and not any(
+            (BASE / marker).exists()
+            for marker in (
+                ".install.lock",
+                "current",
+                KIT,
+                "team-knowledge",
+                "releases",
+                ".uv",
+            )
+        )
+    ):
+        raise ValueError(f"Unrecognized {BASE}. Nothing replaced.")
+    BASE.mkdir(exist_ok=True)
+    if IN_GIT:
+        if run("git", "ls-files", "--", "."):
+            raise ValueError("Refusing to install into tracked files.")
+        ignore = BASE / ".gitignore"
+        if not ignore.exists() and not ignore.is_symlink():
+            with ignore.open("x") as f:
+                f.write("*\n")
+        if ignore.is_symlink() or ignore.read_text() != "*\n":
+            raise ValueError(
+                "The tool directory must be untracked and ignored by its enclosing repository."
+            )
     if RELEASES.is_symlink():
         raise ValueError("Unexpected linked releases directory.")
     RELEASES.mkdir(exist_ok=True)

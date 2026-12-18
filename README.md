@@ -1,26 +1,49 @@
 # DS and Team Knowledge for Mac
 
-Type `ck` for the project menu or `tk open` for the team website.
-Run either from any directory. There is no launcher path or username to enter.
-The commands use the active installation under your own Mac home folder.
-
-**A normal first install creates an empty local wiki.**
-It doesn't connect to a company, publish a project or replace an existing DS tool.
-
-You need Git and uv. Setup uses Python 3.12 (downloaded by uv if needed).
-Allow package downloads on the first run. No GitHub browser login is needed
-for this installer. Already have a private team wiki? Install normally, then run `tk connect`.
+**Run setup from the folder where you want to work.** The installer uses
+the Terminal's current folder, not your username or the location of the script.
+`ck` opens the project menu and `tk open` opens the wiki.
 
 ## First install
 
-Paste the whole block into Terminal, not into the DS menu:
+Open Terminal in your chosen folder (for example, your Developer folder).
+You need Git, uv and initial package downloads. Setup uses Python 3.12.
+No GitHub sign-in is needed for this installer.
 
 ```sh
-git clone https://github.com/cwkoenigs/ds-installer.git ~/ds-installer &&
-sh ~/ds-installer/install.sh
+git clone https://github.com/cwkoenigs/ds-installer.git ds-installer &&
+sh ds-installer/install.sh
 ```
 
-Open a new Terminal tab and type **`ck`**. The command menu opens directly.
+Stay in the parent folder. If you already have the installer here, use
+[Update or repair](#update-or-repair). If it lives elsewhere, call the
+script by its path from the folder you want. A different starting folder
+means a separate installation, not a move. No existing files are migrated.
+
+In a normal work folder, the result is:
+
+```text
+your-folder/
+  ds-installer/      public tools checkout
+  ds-work/           launchers, Python environment and releases
+  team-knowledge/    local Git wiki and private drafts
+  my-project/        created only when you choose to start a project
+```
+
+A valid, trusted Team Knowledge clone named `team-knowledge` here is reused
+without overwriting it. If you run setup inside an initialized wiki clone,
+that clone itself is the wiki; the tool and project folders are ignored by Git.
+A new wiki starts empty, with no remote. A directory with that name but no initialized wiki stops setup rather than being replaced.
+
+The installer prints the paths it chose. Open a new Terminal tab and type
+**`ck`**. The menu works from anywhere. Run `ck doctor` and `tk status` to
+check the project parent and wiki. A configured project parent or an explicit
+`ck create NAME --dir PATH` takes precedence.
+
+**Keep the install entirely local:** use `sh ds-installer/install.sh --local`
+instead of normal setup. To use both commands in this tab only, run
+`export PATH="$PWD/ds-work/bin:$PATH"`. This mode leaves global shortcuts,
+shell settings and agent profiles untouched.
 
 **First action:** press Enter on **/create**. Choose a project type and a new
 folder. Review the location, then select **Create project** (not Cancel).
@@ -40,24 +63,25 @@ still exist. Set your name and email in that project and follow the commit hint.
 
 ## Update or repair
 
-Quit the previous CLI and stop local websites with Control-C. Pulling alone
-updates only the installer. From Terminal run:
+Quit the previous CLI and stop local websites with Control-C. Return to
+the **same workspace folder**. Run the following there, not from inside
+the installer checkout. For a local-only install keep using `--local`.
 
 ```sh
-git -C ~/ds-installer pull --ff-only &&
-sh ~/ds-installer/install.sh
+git -C ds-installer pull --ff-only &&
+sh ds-installer/install.sh
 ```
 
 Open a new Terminal tab and type `ck`. If the installer folder doesn't exist,
 use **First install** instead. If setup
-was interrupted, fix the reported problem and run `sh ~/ds-installer/install.sh`
+was interrupted, fix the reported problem and run `sh ds-installer/install.sh`
 again. Re-running checks the installed files and rebuilds damaged tools beside
 the previous runtime. Do not delete your wiki or projects.
 
 To return to the previous intact runtime after an upgrade:
 
 ```sh
-sh ~/ds-installer/install.sh --rollback
+sh ds-installer/install.sh --rollback
 ```
 
 Rerun normal setup to return to the downloaded version. Rollback does not undo
@@ -74,9 +98,11 @@ This opens the published wiki. For local draft work, use
 `tk preview` and follow **Agent prompt**. Use
 only documents and agents approved for this audience. Stop with Control-C.
 
-Optional: `sh ~/ds-installer/install.sh --agents` adds the team skill to
-the Codex and Claude Code user skill directories. Restart the agent and
-verify it sees **team-knowledge**. Setup refuses different existing skills.
+Optional: from the same folder, run `sh ds-installer/install.sh --agents`
+to point the Codex and Claude Code user skills at this workspace. Restart
+the agent and verify it sees **team-knowledge**. Only an unmodified installer
+skill can be redirected; a customized skill is never replaced. Normal setup
+does not change existing agent instructions.
 Cortex Code installations that read Claude skills can use it too. The
 generated skill pins this installation's wiki, not an incidental shell
 override. Do not install it into a profile for another audience.
@@ -119,19 +145,19 @@ Your teammates only need `tk connect`, not `tk init`.
 
 ## What stays on your Mac
 
-- New projects default to `~/ds-work/projects`. Use `ck create NAME --dir .`
-  to work under the current directory instead. Your configured project parent
-  still wins. Older projects in `~/ds-projects` remain where they are.
-- Your separate Git wiki is at `~/ds-work/team-knowledge`.
-- Tools are under `~/ds-work/releases`. The commands in `~/.local/bin`
-  follow `~/ds-work/current` on updates and rollback. Setup does not take over
-  `ds`, replace existing commands or change the parent shell's directory.
-  If needed it appends one guarded PATH line to your interactive zsh settings.
-  For an already-open tab, run `export PATH="$PATH:$HOME/.local/bin"`.
-  Verify with `command -v ck tk`. If you maintain a linked shell profile,
-  add that export yourself. The original long launchers still work.
-
-On early installs it links to `~/ds-work/Team-Knowledge-Mac/team-knowledge`;
-**keep that original directory**. Setup leaves projects, wiki contents, Git
-history, remotes and hosted CI in place. Updating this reader does not update
-your team's server code. Keep all work files out of this public checkout.
+- The runtime, versioned releases and local commands live under `ds-work` in
+  the chosen folder. New uv downloads and caches are local by default; explicit
+  uv configuration is respected. The installer never changes the calling shell's
+  directory.
+- Normal setup links `ck` and `tk` from `~/.local/bin` to the new workspace.
+  The most recently installed workspace provides those shortcuts; other
+  installations and their data remain in place. Existing unrelated commands
+  are not overwritten. If needed, setup adds a guarded PATH entry to zsh.
+  No agent profiles are edited without `--agents`.
+- Running from your home directory retains the older `ds-work/team-knowledge`
+  and `ds-work/projects` layout. Keep the original directory on legacy
+  installs. Inside the installer checkout both are kept under the ignored
+  `ds-work` tree so work cannot be accidentally staged with the installer.
+- Workspace selection does not copy another wiki's connection, documents,
+  projects or Git history. Use `tk connect` to join an existing hosted wiki.
+  Updating a workstation does not upgrade the team's hosted code.
