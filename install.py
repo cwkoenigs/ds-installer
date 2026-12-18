@@ -199,6 +199,7 @@ def build(identity, data):
     app = release / KIT
     run("unzip", "-q", Path.cwd() / (KIT + ".zip"), "-d", release)
     shutil.copyfile("launch.sh", release / "tk")
+    shutil.copyfile("update.py", release / "update.py")
     (release / "tk").chmod(0o700)
     (release / "ds-preview").symlink_to("tk")
     (release / "team-knowledge").symlink_to(DATA)
@@ -259,6 +260,9 @@ def switch(target):
 
 def install(args):
     old = active()
+    updating = os.environ.get("DS_UPDATE_FROM")
+    if updating and (not old or old != Path(updating) or not old.is_dir()):
+        raise ValueError("The active release changed. Retry tk update.")
     pending = {} if args.rollback else pending_commands(args.local)
     legacy = BASE / KIT / "team-knowledge"
     data = (
@@ -287,6 +291,7 @@ def install(args):
     needs_starter = bool(data and not (data / "knowledge.toml").is_file())
     if needs_starter and (
         args.rollback
+        or updating
         or data != DATA
         or not DATA.is_dir()
         or (old and not (DATA / ".git").is_dir())
@@ -310,7 +315,7 @@ def install(args):
         identity = hashlib.sha256(
             b"".join(
                 Path(name).read_bytes()
-                for name in (KIT + ".zip.sha256", "launch.sh", "install.py")
+                for name in (KIT + ".zip.sha256", "launch.sh", "install.py", "update.py")
             )
         ).hexdigest()[:16]
         release = old
@@ -390,6 +395,8 @@ def install(args):
                 else:
                     CURRENT.unlink()
             raise
+    if updating:
+        return
     if not args.rollback and not args.local:
         setup_path()
     if not args.agents and not args.local:
@@ -423,7 +430,7 @@ def install(args):
     )
     if args.local or not on_path:
         print(f'Use in this tab: export PATH={shlex.quote(str(LOCAL_BIN))}:"$PATH"')
-    print("Project menu: ck")
+    print("Project menu: ck  ·  Update from anywhere: tk update")
     print("Team wiki: tk open  ·  Use another folder: tk connect PATH")
 
 

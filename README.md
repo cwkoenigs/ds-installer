@@ -15,10 +15,9 @@ git clone https://github.com/cwkoenigs/ds-installer.git ds-installer &&
 sh ds-installer/install.sh
 ```
 
-Stay in the parent folder. If you already have the installer here, use
-[Update or repair](#update-or-repair). If it lives elsewhere, call the
-script by its path from the folder you want. A different starting folder
-means a separate installation, not a move. No existing files are migrated.
+**Already installed?** Use [Update or repair](#update-or-repair) from any
+folder, not the first-install command. Running setup from another folder
+creates a separate workspace. It does not move the original.
 
 In a normal work folder, the result is:
 
@@ -64,30 +63,45 @@ still exist. Set your name and email in that project and follow the commit hint.
 
 ## Update or repair
 
-Quit the previous CLI and stop local websites with Control-C. Return to
-the **same workspace folder**. Run the following there, not from inside
-the installer checkout. For a local-only install keep using `--local`.
+From any Terminal folder, including inside a project:
 
 ```sh
-git -C ds-installer pull --ff-only &&
-sh ds-installer/install.sh
+tk update
 ```
 
-Open a new Terminal tab and type `ck`. If the installer folder doesn't exist,
-use **First install** instead. If setup
-was interrupted, fix the reported problem and run `sh ds-installer/install.sh`
-again. Re-running checks the installed files and rebuilds damaged tools beside
-the previous runtime. Do not delete your wiki or projects.
+`ck update` does the same thing. Both update the active pair from the public
+GitHub installer. The download is temporary. You don't need the original
+installer checkout, a GitHub login or a change of directory. This does not
+pull the current project or wiki, switch workspaces, publish anything or
+rewrite agent profiles. Restart any already-open CLI or website afterward.
 
-To return to the previous intact runtime after an upgrade:
+Use **`tk where`** or **`ck where`** to see the active workspace and tools
+without a network request. Use `tk status` for the selected wiki.
+
+### First update from an older release
+
+If the installed command doesn't recognize `update`, use this **once** in
+any Terminal where `ck` or `tk` is available. It locates the workspace from
+the installed shortcuts. If no installation can be identified, it stops; it
+never installs into the current directory as a fallback.
 
 ```sh
-sh ds-installer/install.sh --rollback
+uv run --no-config --no-project --python 3.12 https://raw.githubusercontent.com/cwkoenigs/ds-installer/main/update.py
 ```
 
-Rerun normal setup to return to the downloaded version. Rollback does not undo
-wiki edits, agent settings or project changes. It needs a retained, unchanged
-previous runtime. Restart the CLI or website after switching.
+If downloads from GitHub's raw file host are blocked, use Git and Python instead:
+
+```sh
+temp=$(mktemp -d) &&
+git clone --quiet --depth 1 https://github.com/cwkoenigs/ds-installer.git "$temp" &&
+python3 -IB "$temp/update.py"
+```
+
+To roll back one runtime using a retained installer checkout, run
+`sh ds-installer/install.sh --rollback` from the workspace shown by
+`tk where`. Rollback requires an unchanged previous runtime and does not
+undo edits to your wiki, projects or agent settings. The one-time update
+command also works after rolling back to an older version.
 
 ## Website and coding agents
 

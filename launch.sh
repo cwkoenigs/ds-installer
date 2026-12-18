@@ -12,6 +12,10 @@ if [ -d "$DS_WORKSPACE/ds-work/.uv" ]; then
     export UV_PYTHON_BIN_DIR="${UV_PYTHON_BIN_DIR:-$DS_WORKSPACE/ds-work/.uv/bin}"
     export UV_CACHE_DIR="${UV_CACHE_DIR:-$DS_WORKSPACE/ds-work/.uv/cache}"
 fi
+# These commands belong to the installed pair, not an optional external wiki.
+case "${1:-}" in
+    update|where) exec "$app/runtime/.venv/bin/python" -IB "$here/update.py" "$@" ;;
+esac
 # Only the new reader code runs. Existing Git data, drafts and remotes stay in place.
 unset TK_READER_WORKSPACE
 if [ -z "${DS_TK:-}" ] || [ "$DS_TK" -ef "$here/tk" ]; then
