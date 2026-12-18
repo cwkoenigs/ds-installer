@@ -29,11 +29,13 @@ knowledge, or **/create** to start a project. Exit with **/exit**.
 
 ## After creating a project
 
-When you see **Project ready**, setup is complete. Look for **Next** at the
-bottom. Press Enter to review the suggested sample command and select **Run
-locally** to confirm. The result stays on screen. You can then review the
-tests or use `/` to choose something else. The **/run** menu also lists
-available starter tasks for projects you already created.
+When you see **Project ready**, setup is complete. Press Enter on
+**Open in Cortex Code** to start working in that folder. If Cortex Code
+is unavailable, the CLI offers VS Code when installed. Use `/edit` to open
+the current project later. Neither editor is required.
+
+Use `/run` for the optional sample and tests. Use `/check` for team guidance.
+You can work locally without registering the project or publishing anything.
 
 To resume later, run `~/ds-work/current/ds-preview` from your project folder.
 You do not have to create the project again.
