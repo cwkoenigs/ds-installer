@@ -1,31 +1,57 @@
-# DS + Team Knowledge · Mac installer
+# DS and Team Knowledge for Mac
 
-This public installer includes the DS preview CLI and an empty Team Knowledge wiki. Git and [uv](https://docs.astral.sh/uv/) are required. The first run downloads Python 3.12 if needed and installs dependencies. No GitHub login, SSH key, or GitHub CLI is needed.
+Use Git and uv. Setup installs Python 3.12 and the tools in your home directory.
+No GitHub login is required. The first installation needs package downloads.
 
-## Install and test
+## Update an existing install
 
-Paste this into Terminal. Setup installs outside this checkout and will not overwrite an existing `~/ds-work` directory.
+Quit the old CLI or stop the local website with Control-C first.
 
 ```sh
-git clone --depth 1 https://github.com/cwkoenigs/ds-installer.git ~/ds-installer &&
+cd ~/ds-installer &&
+git pull --ff-only &&
+sh install.sh &&
+cd ~/ds-work/current &&
+./ds-preview /
+```
+
+## First installation
+
+```sh
+git clone https://github.com/cwkoenigs/ds-installer.git ~/ds-installer &&
 sh ~/ds-installer/install.sh &&
-cd ~/ds-work/Team-Knowledge-Mac &&
-unset DS_TK DS_DEFAULTS DS_FAKE &&
-./tk status &&
-./ds-preview create first-forecast --type ml --dry-run
+cd ~/ds-work/current &&
+./ds-preview /
 ```
 
-Look for `provider local`, zero projects, and a list of files for the forecast project. The dry run does not create that project or deploy anything. The installer does not replace an existing global installation.
+Choose **/check** to see the connected wiki, **/find** to look up published
+knowledge, or **/create** to start a project. Exit with **/exit**.
 
-## Open the local wiki
+## Open the website
 
 ```sh
-cd ~/ds-work/Team-Knowledge-Mac
-./tk preview --port 0
+~/ds-work/current/tk open --port 0
 ```
 
-The draft opens in a browser. Select **Agent prompt** for document seeding instructions. Use only approved materials and an approved agent. Press Control-C to stop the server. Use `./tk open --port 0` for the published view or `./ds-preview /` for the CLI menu.
+Use `~/ds-work/current/tk preview --port 0` to work with private drafts instead.
+Use the **Agent prompt** page for seeding. Stop the website with Control-C.
+Agent integration is optional: `sh ~/ds-installer/install.sh --agents` installs
+the user-level team skill for Codex and Claude Code. It refuses to overwrite
+different skills. Restart your agent to use it.
 
-**Keep work documents out of the public installer checkout.** The installed wiki is a separate local Git repository with no remote. Connect it only to a private, authorized destination. See `START-HERE.md` and `team-knowledge/DEPLOY.md` in the installed folder. The preview CLI can deploy to real infrastructure; use dry runs until your targets have been verified.
+## What changes on update
 
-If downloads failed after extraction, retry with `cd ~/ds-work/Team-Knowledge-Mac && sh Setup.command`. Do not overwrite or move an installed wiki.
+Git pull updates the distribution checkout. Running the installer switches
+`~/ds-work/current` to new code after setup succeeds. Use the current launchers,
+not a copy from a previous release. If setup fails, check the error and rerun
+the same installer; no need to delete the previous installation.
+
+Your wiki is at `~/ds-work/team-knowledge`. For an original installation,
+this links to the wiki in `~/ds-work/Team-Knowledge-Mac/team-knowledge`.
+**Keep the original directory.** The installer doesn't move your projects,
+replace wiki files or modify your Git history, remotes, CI or hosted site.
+Previous releases stay in place. Existing custom `DS_TK` settings still select
+your external launcher instead of the bundled reader.
+
+Keep work files out of this public installer checkout. A new wiki starts empty
+with no remote. Use only approved private destinations for work content.
