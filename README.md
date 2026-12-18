@@ -27,6 +27,17 @@ cd ~/ds-work/current &&
 Choose **/check** to see the connected wiki, **/find** to look up published
 knowledge, or **/create** to start a project. Exit with **/exit**.
 
+## After creating a project
+
+When you see **Project ready**, setup is complete. Look for **Next** at the
+bottom. Press Enter to review the suggested sample command and select **Run
+locally** to confirm. The result stays on screen. You can then review the
+tests or use `/` to choose something else. The **/run** menu also lists
+available starter tasks for projects you already created.
+
+To resume later, run `~/ds-work/current/ds-preview` from your project folder.
+You do not have to create the project again.
+
 ## Open the website
 
 ```sh

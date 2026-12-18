@@ -4,7 +4,7 @@ here=$(CDPATH='' cd -P "$(dirname "$0")" && pwd)
 app="$here/Team-Knowledge-Mac"
 # Only the new reader code runs. Existing Git data, drafts and remotes stay in place.
 unset TK_READER_WORKSPACE
-if [ -z "${DS_TK:-}" ] || [ "$DS_TK" = "$HOME/ds-work/current/tk" ]; then
+if [ -z "${DS_TK:-}" ] || [ "$DS_TK" -ef "$here/tk" ]; then
     unset DS_TK
     export TK_READER_WORKSPACE="$here/team-knowledge"
 fi
