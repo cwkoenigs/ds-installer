@@ -103,6 +103,46 @@ To roll back one runtime using a retained installer checkout, run
 undo edits to your wiki, projects or agent settings. The one-time update
 command also works after rolling back to an older version.
 
+## Start with a document or project
+
+No special "standards PDF" is required. Use a real document you already
+have or a project's documentation. **Select the destination wiki first.**
+If you cloned it already, run `tk connect .` inside that clone once.
+Check the folder with `tk status`. Use a separate wiki checkout per team.
+
+1. Run **`tk ingest`**. Drag one approved file or project folder into the
+   Terminal prompt and press Return. Or give it an HTTPS **project** clone
+   URL without credentials. These are alternatives, not a checklist:
+
+   ```sh
+   tk ingest "$HOME/Documents/Operations guide.pdf"
+   tk ingest .                   # from the source project, not the wiki
+   tk ingest https://gitlab.example.com/group/project.git --dry-run
+   ```
+
+   Remove `--dry-run` to save the previewed inputs. A repository supplies
+   its committed README.md and eligible Markdown, text and reStructuredText
+   files under docs/, not working edits or code. For a local clone, fetch
+   first if needed: TK uses the last fetched default branch when available.
+   A URL uses a temporary shallow clone with your existing Git access.
+   This is a snapshot, not registration for scheduled collection. Run the
+   same command to refresh. TK will not replace a manually edited copy.
+2. Run **`tk preview`**. Check the input list, then select **Agent prompt**.
+   Paste the prompt into your work-approved coding agent. When it finishes,
+   refresh and check each claim against its cited source. To search inputs
+   yourself, use `tk find --inputs "cutoff"`. Text and Mac PDFs with
+   selectable text are searchable. Scans, images and Office files may need
+   an approved reader or OCR; TK reports limits rather than guessing.
+3. After checking the citations, a maintainer in a current wiki checkout can
+   run `tk preview --check` and use the printed `tk preview --stage` command.
+   Review the branch before sharing it through your normal Git review.
+
+**What stays private:** TK keeps an ignored working copy for checking
+citations. It does not upload the source, write to the project, call a model,
+or publish a standard. Use only approved inputs and tools. `tk find --draft`
+searches local summaries; plain `tk find` and `tk open` read the published
+wiki. Only reviewed summaries belong there. A standard needs separate approval.
+
 ## Website and coding agents
 
 ```sh
