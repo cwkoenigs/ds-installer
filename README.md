@@ -90,19 +90,32 @@ self-managed GitLab subgroups are supported.
 
 - **Connected** → run `tk open`. Both `ck` and `tk` now read the team's
   published branch. Use `tk status` to check it.
-- **Pending** → no published branch yet. TK remembers the URL and stays
-  local until the owner publishes the first wiki. Then rerun `tk connect`.
+- **Pending** → if you own the empty private repository, run `tk init`
+  (see below). Other teammates rerun `tk connect` after the owner publishes.
 - **Disconnect** → `tk disconnect` returns to the local checkout. Restart
   any open preview after switching. Downloaded Git objects may remain.
 
-This changes only your workstation's reader, not Git push destinations.
-It never uploads work documents, drafts or projects. A machine already
-using a maintainer-configured checkout can keep it; check `tk status`.
+Connecting changes only your workstation's reader, not Git push destinations.
+A machine already using a maintainer-configured checkout can keep it; check
+`tk status`.
 
-For a new team, the maintainer sets up a separate private repository, protected
-reviews and collection following `~/ds-work/team-knowledge/DEPLOY.md`.
-A project isn't shared just because it exists locally. Hosting, credentials,
-scheduled jobs and access-controlled publishing are separate from workstation setup.
+## Start a new team wiki (owner only)
+
+1. Create a blank **private** GitLab or GitHub repository without a README.
+   Run `tk connect` and paste its HTTPS clone URL.
+2. If the result is **pending**, run `tk init`. Check the repository and
+   branch in the preview, and verify **Private** in the host UI. The default
+   branch is `main`; use `tk init --branch trunk` if your host requires trunk.
+3. Press Enter to cancel, or type `PUBLISH` to push one empty starter commit
+   using your normal Git access. It includes wiki and CI files but no work
+   documents, drafts, project data, standards or local history. The owner is
+   connected automatically after verification. Run `tk open` to see the wiki.
+
+`tk init --json` never pushes. If setup is interrupted, first run `tk connect`
+to check whether publication succeeded. Never overwrite an existing repository.
+Protect the default branch and set up reviewed source registration, CI access
+and private site hosting separately using the new repository's deployment guide.
+Your teammates only need `tk connect`, not `tk init`.
 
 ## What stays on your Mac
 
