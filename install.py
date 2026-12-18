@@ -215,7 +215,7 @@ def install_source():
     return update.tool_url(raw)
 
 
-def build(identity, data, source):
+def build(identity, source):
     # Build at the final absolute path: a venv's entry points cannot be moved.
     release = Path(tempfile.mkdtemp(prefix=identity + "-", dir=RELEASES))
     app = release / KIT
@@ -225,10 +225,57 @@ def build(identity, data, source):
     (release / "update-source").write_text(source + "\n")
     (release / "tk").chmod(0o700)
     (release / "ds-preview").symlink_to("tk")
-    (release / "team-knowledge").symlink_to(DATA)
     (release / "project-parent").write_text(str(PROJECTS) + "\n")
     run("sh", app / "Setup.command", env={**os.environ, "UV_LINK_MODE": "copy"})
+    return release
+
+
+def wiki_location(old, release, args):
+    # An update must not create a default wiki because a custom checkout moved.
+    if old:
+        if args.wiki:
+            raise ValueError(
+                "Already installed. Use tk adopt FOLDER to select another wiki."
+            )
+        marker = old / "wiki-folder"
+        if marker.is_symlink():
+            raise ValueError("Unexpected wiki location link. Check this installation.")
+        if marker.is_file():
+            path = Path(marker.read_text().removesuffix("\n"))
+            if not path.is_absolute() or not path.is_dir() or path.resolve() != path:
+                raise ValueError(
+                    "The selected wiki is missing or moved. Restore it before updating."
+                )
+            return path
+        return DATA
+    if args.wiki is None and (
+        args.local
+        or not (sys.stdin.isatty() and sys.stdout.isatty())
+        or DATA == WORKSPACE
+    ):
+        return DATA
+    app = release / KIT
+    result = run(
+        app / "runtime/.venv/bin/python",
+        "-EsB",
+        app / "team-knowledge/adopt.py",
+        "--choose",
+        DATA,
+        *([args.wiki] if args.wiki is not None else []),
+        cwd=WORKSPACE,
+    )
+    path = Path(json.loads(result))
+    if path != DATA and path.is_relative_to(BASE):
+        raise ValueError("Choose a wiki folder outside the installed tools.")
+    return path
+
+
+def bind_wiki(release, wiki, data):
+    (release / "team-knowledge").symlink_to(wiki)
+    if wiki != DATA:
+        (release / "wiki-folder").write_text(str(wiki) + "\n")
     if data is None:
+        app = release / KIT
         with tempfile.TemporaryDirectory(dir=BASE) as temp:
             seed = Path(temp) / "wiki"
             shutil.copytree(app / "team-knowledge", seed, symlinks=True)
@@ -237,25 +284,24 @@ def build(identity, data, source):
                     "The wiki appeared during setup. Retry without replacing it."
                 )
             seed.rename(DATA)
-    elif data != DATA:
-        DATA.symlink_to(data)
+    elif data != wiki:
+        wiki.symlink_to(data)
     (release / ".installed").write_text(fingerprint(release))
-    return release
 
 
-def validate(release):
+def validate(release, wiki):
     """Check both launchers and the chosen published tree without fetching or updating it."""
     link = release / "team-knowledge"
-    if not link.is_symlink() or link.resolve(strict=True) != DATA.resolve(strict=True):
+    if not link.is_symlink() or link.resolve(strict=True) != wiki.resolve(strict=True):
         raise ValueError("Release points to a different wiki.")
     app = release / KIT
     python = app / "runtime/.venv/bin/python"
-    env = dict(os.environ, TK_READER_WORKSPACE=str(DATA), PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, TK_READER_WORKSPACE=str(wiki), PYTHONDONTWRITEBYTECODE="1")
     env.pop("CI", None)
     # A self-managed GitLab clone may carry its own validated host in origin.
     if not env.get("GITLAB_URL"):
         raw = subprocess.run(
-            ["git", "-C", str(DATA), "config", "--local", "--get", "remote.origin.url"],
+            ["git", "-C", str(wiki), "config", "--local", "--get", "remote.origin.url"],
             capture_output=True,
             text=True,
             check=False,
@@ -288,7 +334,9 @@ def install(args):
         raise ValueError("The active release changed. Retry tk update.")
     source = None if args.rollback else install_source()
     try:
-        previous_source = update.source_for(old) if old and old.is_dir() else update.SOURCE
+        previous_source = (
+            update.source_for(old) if old and old.is_dir() else update.SOURCE
+        )
     except ValueError:
         # A damaged pin cannot initiate a download or fall back to GitHub.
         # Repair only from a trusted, explicitly run private tools clone.
@@ -305,41 +353,6 @@ def install(args):
             "The installer origin differs from this workspace. Check tk where. No source switched."
         )
     pending = {} if args.rollback else pending_commands(args.local)
-    legacy = BASE / KIT / "team-knowledge"
-    data = (
-        DATA
-        if DATA.exists() or DATA.is_symlink()
-        else legacy
-        if CONTAINED and legacy.parent.exists()
-        else None
-    )
-    if DATA.is_symlink() and (not CONTAINED or DATA.resolve() != legacy.resolve()):
-        raise ValueError(
-            f"Unexpected wiki link at {DATA}. Verify its location before setup."
-        )
-    if data is None and (old or args.rollback):
-        raise ValueError("Existing wiki missing. Restore it before updating.")
-    if old and (old / "team-knowledge").is_symlink():
-        linked = (old / "team-knowledge").readlink()
-        if linked != DATA and linked in (
-            WORKSPACE,
-            BASE / "team-knowledge",
-            WORKSPACE / "team-knowledge",
-        ):
-            raise ValueError(
-                "The workspace layout changed. Check the original wiki location before updating."
-            )
-    needs_starter = bool(data and not (data / "knowledge.toml").is_file())
-    if needs_starter and (
-        args.rollback
-        or updating
-        or data != DATA
-        or not DATA.is_dir()
-        or (old and not (DATA / ".git").is_dir())
-    ):
-        raise ValueError(
-            f"Missing wiki configuration at {DATA}. Restore the checkout before updating."
-        )
     if args.rollback:
         if not PREVIOUS.is_file() or PREVIOUS.is_symlink():
             raise ValueError("No previous release is available.")
@@ -371,12 +384,56 @@ def install(args):
                 "Preparing a separate runtime. Existing projects and wiki files stay in place.",
                 flush=True,
             )
-            release = build(identity, data, source)
+            release = build(identity, source)
     if update.source_for(release) != source:
         raise ValueError(
             "That release uses another update source. Restore a release from the same tools repository."
         )
-    if needs_starter:
+    wiki = wiki_location(old, release, args)
+    legacy = BASE / KIT / "team-knowledge"
+    data = (
+        wiki
+        if wiki.exists() or wiki.is_symlink()
+        else legacy
+        if wiki == DATA and CONTAINED and legacy.parent.exists()
+        else None
+    )
+    if wiki.is_symlink() and (
+        wiki != DATA or not CONTAINED or wiki.resolve() != legacy.resolve()
+    ):
+        raise ValueError(
+            f"Unexpected wiki link at {wiki}. Verify its location before setup."
+        )
+    if data is None and (old or args.rollback):
+        raise ValueError("Existing wiki missing. Restore it before updating.")
+    if old and (old / "team-knowledge").is_symlink():
+        linked = (old / "team-knowledge").readlink()
+        if linked != wiki and linked in (
+            WORKSPACE,
+            BASE / "team-knowledge",
+            WORKSPACE / "team-knowledge",
+        ):
+            raise ValueError(
+                "The workspace layout changed. Check the original wiki location before updating."
+            )
+    if not old and wiki != DATA and data is None:
+        wiki.mkdir(mode=0o700)
+        data = wiki
+    needs_starter = bool(data and not (data / "knowledge.toml").is_file())
+    if needs_starter and (
+        args.rollback
+        or updating
+        or data != wiki
+        or not wiki.is_dir()
+        or (old and not (wiki / ".git").is_dir())
+    ):
+        raise ValueError(
+            f"Missing wiki configuration at {wiki}. Restore the checkout before updating."
+        )
+    if not args.rollback and release != old:
+        bind_wiki(release, wiki, data)
+    result = None
+    if needs_starter or (not old and data is not None and wiki != DATA):
         # Use only the installed code. The adopter checks for an unborn branch,
         # a clean index and an empty directory before writing a single file.
         app = release / KIT
@@ -385,11 +442,10 @@ def install(args):
                 app / "runtime/.venv/bin/python",
                 "-EsB",
                 app / "team-knowledge/adopt.py",
-                DATA,
+                wiki,
             )
         )
-        print(result["starter"], result["next"])
-    validate(release)
+    validate(release, wiki)
     # Stage rollback metadata first, but do not evict a usable fallback on failure.
     with tempfile.TemporaryDirectory(dir=BASE) as tmp:
         prior = Path(tmp) / "previous"
@@ -475,7 +531,11 @@ def install(args):
     print(f"Workspace: {WORKSPACE}")
     print(f"Updates: {source} (main)")
     print(f"Default project folder: {PROJECTS} (unless you configured another parent)")
-    print(f"Ready. Your wiki: {DATA}")
+    print(f"Ready. Your wiki: {wiki}")
+    if result:
+        if result.get("repository"):
+            print(f"Repository: {result['repository']} ({result['branch']})")
+        print(result["starter"], result["next"])
     on_path = all(
         (BIN / name).is_symlink() and (BIN / name).readlink() == LOCAL_BIN / name
         for name in LEGACY
@@ -483,7 +543,8 @@ def install(args):
     if args.local or not on_path:
         print(f'Use in this tab: export PATH={shlex.quote(str(LOCAL_BIN))}:"$PATH"')
     print("Project menu: ck  ·  Update from anywhere: tk update")
-    print("Team wiki: tk open  ·  Use another folder: tk connect PATH")
+    if not result:
+        print("Next: tk open  ·  Use another wiki folder: tk adopt")
 
 
 def main():
@@ -503,6 +564,9 @@ def main():
         "--local",
         action="store_true",
         help="Keep commands local; do not change PATH or agent profiles.",
+    )
+    parser.add_argument(
+        "--wiki", help="existing wiki clone or folder to create on first install"
     )
     args = parser.parse_args()
     if (

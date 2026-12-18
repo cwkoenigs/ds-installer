@@ -143,11 +143,19 @@ def main():
     )
     args = parser.parse_args()
     origin, commit = checkout()
-    if not args.url and not sys.stdin.isatty():
-        raise ValueError("Run in Terminal and paste the private GitLab tools clone URL.")
-    print("  GitLab handoff · ck and tk")
-    print("  Use a blank private tools project, not your team wiki.")
-    url = update.tool_url(args.url or input("  GitLab clone URL (no token):\n  ").strip())
+    print("  GitLab handoff · tools only")
+    target = args.url
+    if not target and update.tool_url(origin) != update.SOURCE:
+        target = origin
+    if not target:
+        print("  Already cloned the wiki? Cancel and run tk adopt . inside it.")
+        if not sys.stdin.isatty():
+            raise ValueError("Supply the GitLab tools project URL, not the wiki.")
+        target = input("  Blank GitLab tools project URL (Return cancels):\n  ").strip()
+        if not target:
+            print("  cancelled · nothing changed")
+            return
+    url = update.tool_url(target)
     if (
         url == update.SOURCE
         or url.removesuffix(".git").split("/")[-1].lower() == "team-knowledge"

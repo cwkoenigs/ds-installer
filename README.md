@@ -1,49 +1,63 @@
 # DS and Team Knowledge for Mac
 
-**Run setup from the folder where you want to work.** The installer uses
-the Terminal's current folder, not your username or the location of the script.
-`ck` opens the project menu and `tk open` opens the wiki.
+## Already have the wiki folder?
 
-**Moving management to GitLab?** [Use the one-time handoff](#move-the-tools-to-your-company-gitlab-once-on-the-work-mac).
-For a team already on GitLab, install from that team's trusted tools clone.
+If `tk` is installed, open Terminal **inside your existing wiki clone** and run:
+
+```sh
+tk update && tk adopt .
+```
+
+That's it. Dot means **this folder**. From somewhere else, run `tk adopt`
+and drag the folder into Terminal. No GitLab URL or second clone is needed.
+Check the selected path and branch with `tk status`. Use `tk open` for the
+wiki or `tk ingest` to start a private draft.
+
+- An existing wiki is checked and reused. An empty clone gets the starter
+  locally, preserving its Git remote and branch. **Pending** means nothing
+  has been published yet. Only the owner runs `tk init` to review publication.
+- A new folder name creates a local wiki under an existing parent. An unrelated
+  project is left alone; use `tk ingest` for its documents.
+- **Do not use `--gitlab` to select a wiki.** That option transfers ownership
+  of the installer itself. [Tools handoff for maintainers](#move-the-tools-to-your-company-gitlab-once-on-the-work-mac).
 
 ## First install from public GitHub
 
-Open Terminal in your chosen folder (for example, your Developer folder).
-You need Git, uv and initial package downloads. Setup uses Python 3.12.
-No GitHub sign-in is needed for this installer.
+Open Terminal in your preferred workspace (for example, your Developer folder).
+With Git and uv available, run this once:
 
 ```sh
-git clone https://github.com/cwkoenigs/ds-installer.git ds-installer &&
-sh ds-installer/install.sh
+uv run --no-config --no-project --python 3.12 https://raw.githubusercontent.com/cwkoenigs/ds-installer/main/update.py setup
 ```
 
-**Already installed?** Use [Update or repair](#update-or-repair) from any
-folder, not the first-install command. Running setup from another folder
-creates a separate workspace. It does not move the original.
+Setup downloads the installer in a temporary checkout. No GitHub login,
+manual clone or installer directory to maintain. Drag your existing wiki
+folder into the prompt, type a new path, or press Return for the suggested
+location. A custom selection replaces the default; setup doesn't create
+another wiki. Setup never pushes. Repeating the command reuses the active
+installation instead of installing another one. For unattended setup, put
+the wiki path after `setup`.
 
-In a normal work folder, the result is:
+**Already have the installer clone?** From the workspace, run
+`sh ds-tools/install.sh` using the folder name of your clone. You can pass
+`--wiki "My wiki"` on first install. If your team manages the tools in GitLab,
+install from that trusted tools clone instead of public GitHub.
+
+In a normal workspace with the suggested location:
 
 ```text
 your-folder/
-  ds-installer/      public tools checkout
-  ds-work/           launchers, Python environment and releases
-  team-knowledge/    local Git wiki and private drafts
-  my-project/        created only when you choose to start a project
+  ds-work/           commands, Python environment and releases
+  team-knowledge/    wiki and private drafts
+  my-project/        only after you choose to start a project
 ```
-
-An existing wiki named `team-knowledge` here is reused. If it is an empty
-clone, setup adds the starter **inside the clone**, preserving its Git origin
-and branch. An unrelated, nonempty folder is never replaced. Running setup
-inside an empty or initialized wiki clone uses the clone itself. The tool and
-project folders in that case are ignored by Git. Normal setup does not push files.
 
 The installer prints the paths it chose. Open a new Terminal tab and type
 **`ck`**. The menu works from anywhere. Run `ck doctor` and `tk status` to
 check the project parent and wiki. A configured project parent or an explicit
 `ck create NAME --dir PATH` takes precedence.
 
-**Keep the install entirely local:** use `sh ds-installer/install.sh --local`
+**Keep the install entirely local:** use `sh ds-tools/install.sh --local`
 instead of normal setup. To use both commands in this tab only, run
 `export PATH="$PWD/ds-work/bin:$PATH"`. This mode leaves global shortcuts,
 shell settings and agent profiles untouched.
@@ -82,12 +96,13 @@ work documents, projects, credentials or wiki data in the tools checkout.
 
    This is a full clone, not a shallow clone. If you already have a clean,
    up-to-date public clone, run just the second command using its folder name.
+   A tools clone already pointing at GitLab supplies its own URL.
    You do not need to find the original install location.
-3. Paste the **tools** URL (HTTPS or SSH, no token). Check the destination,
+3. If asked, paste the **tools** URL (HTTPS or SSH, no token). Check the destination,
    workspace and GitLab visibility. Type **MOVE** to confirm. Return cancels.
    To check without transferring anything, add `--dry-run`.
 4. Run `tk where`. **Updates** should show GitLab. Run `tk status` to check
-   your separate wiki. If it isn't selected, run `tk connect .` inside its
+   your separate wiki. If it isn't selected, run `tk adopt .` inside its
    existing clone. An empty wiki can stay pending until its owner runs `tk init`.
 
 The command pushes only the installer’s `main` history, verifies the exact
@@ -162,7 +177,7 @@ python3 -IB "$temp/update.py"
 ```
 
 To roll back one runtime using a retained installer checkout, run
-`sh ds-installer/install.sh --rollback` from the workspace shown by
+`sh ds-tools/install.sh --rollback` from the workspace shown by
 `tk where`. Rollback requires an unchanged previous runtime from the same update source and does not
 undo edits to your wiki, projects or agent settings. The one-time update
 command also works after rolling back to an older version.
@@ -171,7 +186,7 @@ command also works after rolling back to an older version.
 
 No special "standards PDF" is required. Use a real document you already
 have or a project's documentation. **Select the destination wiki first.**
-If you cloned it already, run `tk connect .` inside that clone once.
+If you cloned it already, run `tk adopt .` inside that clone once.
 Check the folder with `tk status`. Use a separate wiki checkout per team.
 
 1. Run **`tk ingest`**. Drag one approved file or project folder into the
@@ -217,7 +232,7 @@ This opens the published wiki. For local draft work, use
 `tk preview` and follow **Agent prompt**. Use
 only documents and agents approved for this audience. Stop with Control-C.
 
-Optional: from the same folder, run `sh ds-installer/install.sh --agents`
+Optional: from the same folder, run `sh ds-tools/install.sh --agents`
 to point the Codex and Claude Code user skills at this workspace. Restart
 the agent and verify it sees **team-knowledge**. Only an unmodified installer
 skill can be redirected; a customized skill is never replaced. Normal setup
@@ -231,11 +246,11 @@ override. Do not install it into a profile for another audience.
 With the updated tools installed, run this in your existing wiki folder:
 
 ```sh
-tk connect .
+tk adopt .
 tk status
 ```
 
-Or run `tk connect "/path/to/your wiki"` from anywhere. You do not need to
+Or run `tk adopt "/path/to/your wiki"` from anywhere. You do not need to
 type the URL, clone again, or move the folder. An empty clone gets one clean
 local starter commit. An initialized wiki keeps its existing content. The
 selection persists for `ck`, `tk` and their linked agents in this installation.
@@ -264,7 +279,7 @@ A machine already using a maintainer-configured checkout can keep it; check
 ## Start a new team wiki (owner only)
 
 1. Create a blank **private** GitLab or GitHub repository without a README.
-   Run `tk connect .` inside an existing clone, or paste its HTTPS URL into `tk connect`.
+   Run `tk adopt .` inside an existing clone, or paste its HTTPS URL into `tk connect`.
 2. If the result is **pending**, run `tk init`. Check the repository and
    branch in the preview, and verify **Private** in the host UI. An adopted clone keeps its current branch. For URL-only setup the default
    branch is `main`; use `tk init --branch trunk` if your host requires trunk.

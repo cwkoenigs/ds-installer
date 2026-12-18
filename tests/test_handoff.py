@@ -37,6 +37,13 @@ def transport(args):
             print(*args, file=out)
     real = [env["TEST_GIT"]]
     target = next((u for u in (TARGET, SSH) if u in args), None)
+    if args[0] == "clone" and PUBLIC in args and "TEST_PUBLIC" in env:
+        args[args.index(PUBLIC)] = Path(env["TEST_PUBLIC"]).as_uri()
+        subprocess.run(real + args, env=env, check=True)
+        subprocess.run(
+            real + ["-C", args[-1], "remote", "set-url", "origin", PUBLIC], env=env, check=True
+        )
+        sys.exit(0)
     if target and args[0] in ("ls-remote", "push", "clone", "fetch"):
         if (home / "offline").exists() or (args[0] == "push" and (home / "denied").exists()):
             sys.exit(128)
@@ -164,6 +171,49 @@ class Handoff(unittest.TestCase):
                     process.kill()
         return output.decode()
 
+    @unittest.skipUnless(shutil.which("uv"), "needs Mac installer dependencies")
+    def test_bootstrap_adopts_custom_clone_once_and_keeps_it_on_update(self):
+        self.env["TEST_PUBLIC"] = str(self.repo)
+        wiki = self.area / "Operations wiki"
+        self.cmd("git", "init", "-q", "-b", "trunk", wiki)
+        remote = "git@lab.example.invalid:team/notes.git"
+        self.cmd("git", "-C", wiki, "remote", "add", "origin", remote)
+        setup = [sys.executable, "-IB", self.repo / "update.py", "setup"]
+        self.cmd(*setup, wiki.name)
+        state = json.loads(self.cmd("tk", "status", "--json"))
+        self.assertEqual(state["wiki"], str(wiki))
+        self.assertEqual(state["repository"], "https://lab.example.invalid/team/notes.git")
+        self.assertEqual(state["branch"], "trunk")
+        self.assertEqual(state["connection"], "pending")
+        self.assertFalse((self.area / "team-knowledge").exists())
+        self.assertFalse((wiki / "team-knowledge").exists())
+        self.cmd(*setup, ".", cwd=wiki)
+        self.assertEqual((self.home / "requests").read_text().count("clone -q"), 1)
+        self.assertEqual(self.cmd("git", "-C", wiki, "remote", "get-url", "origin"), remote)
+        with (self.repo / "launch.sh").open("a") as f:
+            f.write("\n# updated runtime\n")
+        self.git("commit", "-qam", "New release")
+        self.cmd("tk", "update")
+        self.assertEqual(json.loads(self.cmd("tk", "status", "--json")), state)
+        self.assertFalse((self.area / "team-knowledge").exists())
+        self.assertNotIn("push ", (self.home / "requests").read_text())
+
+    @unittest.skipUnless(shutil.which("uv"), "needs Mac installer dependencies")
+    def test_first_install_creates_requested_folder_but_never_takes_over_a_project(self):
+        other = self.area / "Unrelated"
+        other.mkdir()
+        notes = other / "notes.txt"
+        notes.write_text("Keep this.")
+        command = ["sh", self.repo / "install.sh", "--wiki"]
+        self.assertIn("tk ingest", self.cmd(*command, other.name, ok=False))
+        self.assertEqual(notes.read_text(), "Keep this.")
+        self.assertFalse((other / ".git").exists())
+        self.cmd(*command, "New wiki")
+        self.assertEqual(
+            json.loads(self.cmd("tk", "status", "--json"))["wiki"], str(self.area / "New wiki")
+        )
+        self.assertFalse((self.area / "team-knowledge").exists())
+
     def test_preview_cancel_and_denied_push_preserve_origin(self):
         self.assertIn("preview only", self.preview())
         self.assertIn("cancelled", self.move(answer=""))
@@ -232,6 +282,9 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.cmd("tk", "status", "--json"), state)
         self.assertEqual(note.read_text(), "Never transfer")
         self.assertIn("already copied", self.preview(SSH))
+        self.assertIn(
+            "already copied", self.cmd(sys.executable, "-IB", self.repo / "handoff.py", "--dry-run")
+        )
         self.assertIn(
             "another update source",
             self.cmd("sh", self.repo / "install.sh", "--rollback", ok=False),

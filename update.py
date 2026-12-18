@@ -141,7 +141,7 @@ def active(base):
     return release
 
 
-def update(base, release, source):
+def update(base, release, source, *, folder=None):
     # Fetch a separate copy. Don't depend on or modify an old
     # installer checkout, the project's origin, or a developer's local edits.
     with tempfile.TemporaryDirectory(prefix="ds-update-") as tmp:
@@ -207,6 +207,12 @@ def update(base, release, source):
             if origin.splitlines() != [source]:
                 raise ValueError("Unexpected update source. Nothing installed.")
         # Reuse the same verification, repair, locking and atomic switch as setup.
+        if release is None:
+            options = ["--wiki", folder] if folder is not None else []
+            subprocess.run(
+                ["sh", str(checkout / "install.sh"), *options], cwd=base.parent, check=True
+            )
+            return
         subprocess.run(
             ["sh", str(checkout / "install.sh"), "--local"],
             cwd=base.parent,
@@ -222,10 +228,32 @@ def update(base, release, source):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("update", "where"), nargs="?", default="update")
+    parser.add_argument(
+        "action", choices=("setup", "update", "where"), nargs="?", default="update"
+    )
+    parser.add_argument("folder", nargs="?", help="wiki folder for setup (default: ask)")
     args = parser.parse_args()
-    base = locate()
+    if args.folder is not None and args.action != "setup":
+        parser.error("A wiki folder is only accepted with setup.")
+    base = locate(optional=args.action == "setup")
+    if base is None:
+        print("Getting ck and tk for this folder…", flush=True)
+        update(Path.cwd() / "ds-work", None, SOURCE, folder=args.folder)
+        return
     release = active(base)
+    if args.action == "setup":
+        print("Using the existing installation at", base.parent, flush=True)
+        if not (
+            release / "Team-Knowledge-Mac/team-knowledge/adopt.py"
+        ).is_file() or "adopt" not in subprocess.check_output(
+            [release / "tk", "--json"], text=True
+        ):
+            update(base, release, source_for(release))
+            release = active(base)
+        subprocess.run(
+            [release / "tk", "adopt", *([args.folder] if args.folder else [])], check=True
+        )
+        return
     source = source_for(release)
     print(f"Workspace: {base.parent}", flush=True)
     print(f"Updates: {source} (main)", flush=True)
