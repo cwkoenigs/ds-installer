@@ -14,6 +14,10 @@ for tool in git uv shasum unzip; do
     command -v "$tool" >/dev/null || { echo "Missing $tool. Install it and retry." >&2; exit 1; }
 done
 git --version >/dev/null
+if [ "${1:-}" = --gitlab ]; then
+    shift
+    exec uv --no-config run --no-project --python 3.12 python -IB handoff.py "$@"
+fi
 if [ "${1:-}" != --rollback ]; then
     shasum -a 256 -c Team-Knowledge-Mac.zip.sha256
 fi

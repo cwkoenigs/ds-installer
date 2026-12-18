@@ -13,6 +13,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+# The bootstrap uses isolated Python (-I); import only our sibling, never from the caller.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import update
+
 # install.sh captures the caller's actual folder before entering the distribution checkout.
 WORKSPACE = Path(os.environ.get("DS_INSTALL_ROOT", Path.cwd()))
 BASE = WORKSPACE / "ds-work"
@@ -193,13 +197,32 @@ def intact(folder):
         return False
 
 
-def build(identity, data):
+def install_source():
+    # Only inspect the installer checkout itself, never an enclosing project or wiki.
+    if not Path(".git").exists():
+        return update.SOURCE
+    result = subprocess.run(
+        ["git", "config", "--local", "--get-all", "remote.origin.url"],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode or len(result.stdout.splitlines()) != 1:
+        raise ValueError("Expected one installer origin. Check the tools clone.")
+    raw = result.stdout.rstrip("\n")
+    if raw.startswith(("file://", "/")):
+        return update.SOURCE  # local copies of the public installer
+    return update.tool_url(raw)
+
+
+def build(identity, data, source):
     # Build at the final absolute path: a venv's entry points cannot be moved.
     release = Path(tempfile.mkdtemp(prefix=identity + "-", dir=RELEASES))
     app = release / KIT
     run("unzip", "-q", Path.cwd() / (KIT + ".zip"), "-d", release)
     shutil.copyfile("launch.sh", release / "tk")
     shutil.copyfile("update.py", release / "update.py")
+    (release / "update-source").write_text(source + "\n")
     (release / "tk").chmod(0o700)
     (release / "ds-preview").symlink_to("tk")
     (release / "team-knowledge").symlink_to(DATA)
@@ -263,6 +286,24 @@ def install(args):
     updating = os.environ.get("DS_UPDATE_FROM")
     if updating and (not old or old != Path(updating) or not old.is_dir()):
         raise ValueError("The active release changed. Retry tk update.")
+    source = None if args.rollback else install_source()
+    try:
+        previous_source = update.source_for(old) if old and old.is_dir() else update.SOURCE
+    except ValueError:
+        # A damaged pin cannot initiate a download or fall back to GitHub.
+        # Repair only from a trusted, explicitly run private tools clone.
+        if updating or args.rollback or source == update.SOURCE:
+            raise
+        previous_source = source
+    if args.rollback:
+        source = previous_source
+    handoff = os.environ.get("DS_HANDOFF_TO") == source
+    if previous_source != source and (
+        (updating and not handoff) or previous_source != update.SOURCE
+    ):
+        raise ValueError(
+            "The installer origin differs from this workspace. Check tk where. No source switched."
+        )
     pending = {} if args.rollback else pending_commands(args.local)
     legacy = BASE / KIT / "team-knowledge"
     data = (
@@ -313,9 +354,15 @@ def install(args):
             raise ValueError("Previous release missing or modified; refusing rollback.")
     else:
         identity = hashlib.sha256(
-            b"".join(
+            source.encode()
+            + b"".join(
                 Path(name).read_bytes()
-                for name in (KIT + ".zip.sha256", "launch.sh", "install.py", "update.py")
+                for name in (
+                    KIT + ".zip.sha256",
+                    "launch.sh",
+                    "install.py",
+                    "update.py",
+                )
             )
         ).hexdigest()[:16]
         release = old
@@ -324,7 +371,11 @@ def install(args):
                 "Preparing a separate runtime. Existing projects and wiki files stay in place.",
                 flush=True,
             )
-            release = build(identity, data)
+            release = build(identity, data, source)
+    if update.source_for(release) != source:
+        raise ValueError(
+            "That release uses another update source. Restore a release from the same tools repository."
+        )
     if needs_starter:
         # Use only the installed code. The adopter checks for an unborn branch,
         # a clean index and an empty directory before writing a single file.
@@ -422,6 +473,7 @@ def install(args):
                 )
                 break
     print(f"Workspace: {WORKSPACE}")
+    print(f"Updates: {source} (main)")
     print(f"Default project folder: {PROJECTS} (unless you configured another parent)")
     print(f"Ready. Your wiki: {DATA}")
     on_path = all(

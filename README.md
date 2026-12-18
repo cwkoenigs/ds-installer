@@ -4,7 +4,10 @@
 the Terminal's current folder, not your username or the location of the script.
 `ck` opens the project menu and `tk open` opens the wiki.
 
-## First install
+**Moving management to GitLab?** [Use the one-time handoff](#move-the-tools-to-your-company-gitlab-once-on-the-work-mac).
+For a team already on GitLab, install from that team's trusted tools clone.
+
+## First install from public GitHub
 
 Open Terminal in your chosen folder (for example, your Developer folder).
 You need Git, uv and initial package downloads. Setup uses Python 3.12.
@@ -33,7 +36,7 @@ An existing wiki named `team-knowledge` here is reused. If it is an empty
 clone, setup adds the starter **inside the clone**, preserving its Git origin
 and branch. An unrelated, nonempty folder is never replaced. Running setup
 inside an empty or initialized wiki clone uses the clone itself. The tool and
-project folders in that case are ignored by Git. No installation pushes files.
+project folders in that case are ignored by Git. Normal setup does not push files.
 
 The installer prints the paths it chose. Open a new Terminal tab and type
 **`ck`**. The menu works from anywhere. Run `ck doctor` and `tk status` to
@@ -61,6 +64,63 @@ still exist. Set your name and email in that project and follow the commit hint.
   standards, `/find` to search, and `/record` to preview a finding. Saving is
   local; normal project review and a separate wiki review come before publication.
 
+## Move the tools to your company GitLab (once, on the work Mac)
+
+Keep two separate private repositories: **ds-tools** distributes the installer
+and packaged software. **team-knowledge** holds your reviewed wiki. Never put
+work documents, projects, credentials or wiki data in the tools checkout.
+
+1. In GitLab, create a **blank private project** such as `ds-tools`, without
+   a README, license or initial commit. Copy its **Clone** URL. You need Git
+   read/write access and permission to create `main`.
+2. In Terminal, from your Developer folder, run:
+
+   ```sh
+   git clone https://github.com/cwkoenigs/ds-installer.git ds-tools &&
+   sh ds-tools/install.sh --gitlab
+   ```
+
+   This is a full clone, not a shallow clone. If you already have a clean,
+   up-to-date public clone, run just the second command using its folder name.
+   You do not need to find the original install location.
+3. Paste the **tools** URL (HTTPS or SSH, no token). Check the destination,
+   workspace and GitLab visibility. Type **MOVE** to confirm. Return cancels.
+   To check without transferring anything, add `--dry-run`.
+4. Run `tk where`. **Updates** should show GitLab. Run `tk status` to check
+   your separate wiki. If it isn't selected, run `tk connect .` inside its
+   existing clone. An empty wiki can stay pending until its owner runs `tk init`.
+
+The command pushes only the installer’s `main` history, verifies the exact
+commit on GitLab and replaces this clone’s GitHub fetch and push URL. It
+doesn't delete history, force-push, delete the GitHub project or change other
+clones. It switches the active Mac installation in place, or installs in
+the caller's folder if none exists. Only the installer and its bundled
+release are transferred, not separate upstream development repositories.
+The tool cannot confirm GitLab visibility for you.
+
+**Interrupted?** Rerun `sh ds-tools/install.sh --gitlab` with the same URL.
+An exact copy is recognized without another push. Different existing GitLab
+content stops the transfer. Until `tk where` confirms GitLab, do not run
+`tk update` or `ck update`.
+
+**Maintainers:** protect `main` and review changes in GitLab. Anyone who can
+change that branch can distribute executable updates. Use normal Git pushes
+and merge requests from the tools clone. There is no ongoing GitHub sync.
+Your wiki's own reviews, CI credentials and schedules are independent.
+
+**Teammates:** clone the trusted GitLab **tools** repository, not the public
+installer. From the folder where you want to work:
+
+```sh
+git clone "<your GitLab tools clone URL>" ds-tools &&
+sh ds-tools/install.sh
+```
+
+Open a new Terminal tab. Run `tk where` to verify the GitLab address, then
+`tk connect` to select the private **wiki**. The installation remembers the
+tools origin even when launched from an unrelated project. Use your regular
+Git credential helper or SSH agent; don't embed tokens in Git URLs.
+
 ## Update or repair
 
 From any Terminal folder, including inside a project:
@@ -69,16 +129,20 @@ From any Terminal folder, including inside a project:
 tk update
 ```
 
-`ck update` does the same thing. Both update the active pair from the public
-GitHub installer. The download is temporary. You don't need the original
-installer checkout, a GitHub login or a change of directory. This does not
+`ck update` does the same thing. Both update the active pair from the **Updates**
+address shown by `tk where`. A GitLab installation reads its own `main` and
+does not fall back to GitHub if access fails. No installer checkout or change
+of directory is needed. This does not
 pull the current project or wiki, switch workspaces, publish anything or
 rewrite agent profiles. Restart any already-open CLI or website afterward.
 
 Use **`tk where`** or **`ck where`** to see the active workspace and tools
 without a network request. Use `tk status` for the selected wiki.
 
-### First update from an older release
+### First update from an older public GitHub release
+
+These recovery commands are for the public installer **only**. On GitLab,
+use the trusted tools checkout and rerun its installer from your workspace.
 
 If the installed command doesn't recognize `update`, use this **once** in
 any Terminal where `ck` or `tk` is available. It locates the workspace from
@@ -99,7 +163,7 @@ python3 -IB "$temp/update.py"
 
 To roll back one runtime using a retained installer checkout, run
 `sh ds-installer/install.sh --rollback` from the workspace shown by
-`tk where`. Rollback requires an unchanged previous runtime and does not
+`tk where`. Rollback requires an unchanged previous runtime from the same update source and does not
 undo edits to your wiki, projects or agent settings. The one-time update
 command also works after rolling back to an older version.
 
