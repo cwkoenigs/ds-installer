@@ -9,8 +9,7 @@ It doesn't connect to a company, publish a project or replace an existing DS too
 
 You need Git and uv. Setup uses Python 3.12 (downloaded by uv if needed).
 Allow package downloads on the first run. No GitHub browser login is needed
-for this installer. If you already have a private team wiki, see "Join a team"
-below before first setup.
+for this installer. Already have a private team wiki? Install normally, then run `tk connect`.
 
 ## First install
 
@@ -84,24 +83,21 @@ override. Do not install it into a profile for another audience.
 
 ## Join a team
 
-For a **new** workstation, if a maintainer has given you a trusted private
-Team Knowledge repository, clone it into the empty destination **before**
-first setup. Use your own normal Git read access, never a collector token.
-For a self-managed GitLab host, set `GITLAB_URL` to the team's HTTPS origin
-in the environment used by your terminal and agent.
+Run **`tk connect`** from any folder. Paste the private team wiki's **HTTPS
+clone URL** when prompted. Do not paste a token, a source project or the
+website URL. Use your regular Git read access. GitHub.com, GitLab.com and
+self-managed GitLab subgroups are supported.
 
-```sh
-printf 'Trusted private wiki clone URL (no embedded credentials): ' &&
-IFS= read -r wiki_url &&
-mkdir -p ~/ds-work &&
-git clone -- "$wiki_url" ~/ds-work/team-knowledge
-```
+- **Connected** → run `tk open`. Both `ck` and `tk` now read the team's
+  published branch. Use `tk status` to check it.
+- **Pending** → no published branch yet. TK remembers the URL and stays
+  local until the owner publishes the first wiki. Then rerun `tk connect`.
+- **Disconnect** → `tk disconnect` returns to the local checkout. Restart
+  any open preview after switching. Downloaded Git objects may remain.
 
-Paste the URL at the prompt. If the clone fails, stop.
-Then run **First install**. Check `tk status --json` for
-the expected provider and branch before working. Do not replace
-an existing wiki. For a separate trusted checkout, the CLI also honors
-`DS_TK` set to that checkout's absolute `tk` launcher path.
+This changes only your workstation's reader, not Git push destinations.
+It never uploads work documents, drafts or projects. A machine already
+using a maintainer-configured checkout can keep it; check `tk status`.
 
 For a new team, the maintainer sets up a separate private repository, protected
 reviews and collection following `~/ds-work/team-knowledge/DEPLOY.md`.

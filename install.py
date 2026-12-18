@@ -289,7 +289,7 @@ def install(args):
         setup_path()
     print(f"Ready. Your wiki: {DATA}")
     print("Project menu: ck")
-    print("Team wiki: tk open")
+    print("Team wiki: tk open  ·  Register a wiki URL: tk connect")
 
 
 def main():
