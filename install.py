@@ -26,10 +26,12 @@ RELEASES = BASE / "releases"
 CURRENT = BASE / "current"
 PREVIOUS = BASE / ".previous.json"
 DATA = (BASE if CONTAINED else WORKSPACE) / "team-knowledge"
-if (
-    (WORKSPACE / ".git").exists()
-    and (WORKSPACE / "knowledge.toml").is_file()
-    and (WORKSPACE / "state/manifest.json").is_file()
+if (WORKSPACE / ".git").exists() and (
+    (
+        (WORKSPACE / "knowledge.toml").is_file()
+        and (WORKSPACE / "state/manifest.json").is_file()
+    )
+    or all(p.name in (".git", ".DS_Store", "ds-work") for p in WORKSPACE.iterdir())
 ):
     DATA = WORKSPACE
 KIT = "Team-Knowledge-Mac"
@@ -226,6 +228,20 @@ def validate(release):
     python = app / "runtime/.venv/bin/python"
     env = dict(os.environ, TK_READER_WORKSPACE=str(DATA), PYTHONDONTWRITEBYTECODE="1")
     env.pop("CI", None)
+    # A self-managed GitLab clone may carry its own validated host in origin.
+    if not env.get("GITLAB_URL"):
+        raw = subprocess.run(
+            ["git", "-C", str(DATA), "config", "--local", "--get", "remote.origin.url"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
+        match = re.fullmatch(
+            r"(?:https://|ssh://git@)([a-zA-Z0-9.-]+(?::[0-9]+)?)/[^@?#]+|git@([a-zA-Z0-9.-]+):[^@?#]+",
+            raw,
+        )
+        if match:
+            env["GITLAB_URL"] = "https://" + (match[1] or match[2])
     for action in ("init", "check"):
         run(python, "-EsB", app / "team-knowledge/team.py", action, env=env)
     if "status" not in json.loads(run(release / "tk", "--json"))["commands"]:
@@ -268,12 +284,15 @@ def install(args):
             raise ValueError(
                 "The workspace layout changed. Check the original wiki location before updating."
             )
-    if data and (
-        not (data / ".git").exists() or not (data / "knowledge.toml").is_file()
+    needs_starter = bool(data and not (data / "knowledge.toml").is_file())
+    if needs_starter and (
+        args.rollback
+        or data != DATA
+        or not DATA.is_dir()
+        or (old and not (DATA / ".git").is_dir())
     ):
         raise ValueError(
-            f"Expected an initialized Team Knowledge checkout at {data}. Nothing replaced. "
-            "For an empty or unrelated repository, run setup in a separate folder, then use tk connect."
+            f"Missing wiki configuration at {DATA}. Restore the checkout before updating."
         )
     if args.rollback:
         if not PREVIOUS.is_file() or PREVIOUS.is_symlink():
@@ -301,6 +320,19 @@ def install(args):
                 flush=True,
             )
             release = build(identity, data)
+    if needs_starter:
+        # Use only the installed code. The adopter checks for an unborn branch,
+        # a clean index and an empty directory before writing a single file.
+        app = release / KIT
+        result = json.loads(
+            run(
+                app / "runtime/.venv/bin/python",
+                "-EsB",
+                app / "team-knowledge/adopt.py",
+                DATA,
+            )
+        )
+        print(result["starter"], result["next"])
     validate(release)
     # Stage rollback metadata first, but do not evict a usable fallback on failure.
     with tempfile.TemporaryDirectory(dir=BASE) as tmp:
@@ -392,7 +424,7 @@ def install(args):
     if args.local or not on_path:
         print(f'Use in this tab: export PATH={shlex.quote(str(LOCAL_BIN))}:"$PATH"')
     print("Project menu: ck")
-    print("Team wiki: tk open  ·  Register a wiki URL: tk connect")
+    print("Team wiki: tk open  ·  Use another folder: tk connect PATH")
 
 
 def main():

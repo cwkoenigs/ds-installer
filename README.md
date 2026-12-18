@@ -30,10 +30,11 @@ your-folder/
   my-project/        created only when you choose to start a project
 ```
 
-A valid, trusted Team Knowledge clone named `team-knowledge` here is reused
-without overwriting it. If you run setup inside an initialized wiki clone,
-that clone itself is the wiki; the tool and project folders are ignored by Git.
-A new wiki starts empty, with no remote. A directory with that name but no initialized wiki stops setup rather than being replaced.
+An existing wiki named `team-knowledge` here is reused. If it is an empty
+clone, setup adds the starter **inside the clone**, preserving its Git origin
+and branch. An unrelated, nonempty folder is never replaced. Running setup
+inside an empty or initialized wiki clone uses the clone itself. The tool and
+project folders in that case are ignored by Git. No installation pushes files.
 
 The installer prints the paths it chose. Open a new Terminal tab and type
 **`ck`**. The menu works from anywhere. Run `ck doctor` and `tk status` to
@@ -107,7 +108,24 @@ Cortex Code installations that read Claude skills can use it too. The
 generated skill pins this installation's wiki, not an incidental shell
 override. Do not install it into a profile for another audience.
 
-## Join a team
+## Already cloned the wiki?
+
+With the updated tools installed, run this in your existing wiki folder:
+
+```sh
+tk connect .
+tk status
+```
+
+Or run `tk connect "/path/to/your wiki"` from anywhere. You do not need to
+type the URL, clone again, or move the folder. An empty clone gets one clean
+local starter commit. An initialized wiki keeps its existing content. The
+selection persists for `ck`, `tk` and their linked agents in this installation.
+Use `tk open` for the website. **Pending** is normal for an empty remote;
+`tk init` is only for the owner when ready to publish. Publication and hosted
+refresh use HTTPS Git access even if the clone's origin uses standard SSH.
+
+## Join a team without a clone
 
 Run **`tk connect`** from any folder. Paste the private team wiki's **HTTPS
 clone URL** when prompted. Do not paste a token, a source project or the
@@ -128,9 +146,9 @@ A machine already using a maintainer-configured checkout can keep it; check
 ## Start a new team wiki (owner only)
 
 1. Create a blank **private** GitLab or GitHub repository without a README.
-   Run `tk connect` and paste its HTTPS clone URL.
+   Run `tk connect .` inside an existing clone, or paste its HTTPS URL into `tk connect`.
 2. If the result is **pending**, run `tk init`. Check the repository and
-   branch in the preview, and verify **Private** in the host UI. The default
+   branch in the preview, and verify **Private** in the host UI. An adopted clone keeps its current branch. For URL-only setup the default
    branch is `main`; use `tk init --branch trunk` if your host requires trunk.
 3. Press Enter to cancel, or type `PUBLISH` to push one empty starter commit
    using your normal Git access. It includes wiki and CI files but no work
