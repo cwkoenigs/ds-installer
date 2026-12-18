@@ -1,70 +1,114 @@
 # DS and Team Knowledge for Mac
 
-Use Git and uv. Setup installs Python 3.12 and the tools in your home directory.
-No GitHub login is required. The first installation needs package downloads.
+Use DS to start a project, run it and look up team guidance. Team Knowledge is
+the separate, reviewed wiki. **A normal first install creates an empty local wiki.**
+It doesn't connect to a company, publish a project or replace an existing DS tool.
 
-## Update an existing install
+You need Git and uv. Setup uses Python 3.12 (downloaded by uv if needed).
+Allow package downloads on the first run. No GitHub browser login is needed
+for this installer. If you already have a private team wiki, see "Join a team"
+below before first setup.
 
-Quit the old CLI or stop the local website with Control-C first.
+## First install
+
+Paste the whole block into Terminal, not into the DS menu:
+
+```sh
+git clone https://github.com/cwkoenigs/ds-installer.git ~/ds-installer &&
+sh ~/ds-installer/install.sh &&
+cd ~ && ./ds-work/current/ds-preview /
+```
+
+**First action:** press Enter on **/create**. Choose a project type and a new
+folder. Review the location, then select **Create project** (not Cancel).
+No standards on an empty wiki is normal. If Git can't identify you, your files
+still exist. Set your name and email in that project and follow the commit hint.
+
+- **Project ready** means setup finished. Press Enter to open the folder in
+  Cortex Code or VS Code if installed. Neither is required. If the editor asks
+  whether you trust the folder, restricted mode is enough to read the README.
+- To try the project in DS, type `/run`, choose the sample or tests and select
+  **Run locally**. The result stays in the menu. Esc goes back; Ctrl+D exits.
+- Come back by running `~/ds-work/current/ds-preview` from the project folder.
+  Use `/open` for an existing repository, `/check` to see the wiki and applicable
+  standards, `/find` to search, and `/record` to preview a finding. Saving is
+  local; normal project review and a separate wiki review come before publication.
+
+## Update or repair
+
+Quit the previous CLI and stop local websites with Control-C. Pulling alone
+updates only the installer. From Terminal run:
 
 ```sh
 cd ~/ds-installer &&
 git pull --ff-only &&
 sh install.sh &&
-cd ~/ds-work/current &&
-./ds-preview /
+cd ~ && ./ds-work/current/ds-preview /
 ```
 
-## First installation
+If the installer folder doesn't exist, use **First install** instead. If setup
+was interrupted, fix the reported problem and run `sh ~/ds-installer/install.sh`
+again. Re-running checks the installed files and rebuilds damaged tools beside
+the previous runtime. Do not delete your wiki or projects.
+
+To return to the previous intact runtime after an upgrade:
 
 ```sh
-git clone https://github.com/cwkoenigs/ds-installer.git ~/ds-installer &&
-sh ~/ds-installer/install.sh &&
-cd ~/ds-work/current &&
-./ds-preview /
+sh ~/ds-installer/install.sh --rollback
 ```
 
-Choose **/check** to see the connected wiki, **/find** to look up published
-knowledge, or **/create** to start a project. Exit with **/exit**.
+Rerun normal setup to return to the downloaded version. Rollback does not undo
+wiki edits, agent settings or project changes. It needs a retained, unchanged
+previous runtime. Restart the CLI or website after switching.
 
-## After creating a project
-
-When you see **Project ready**, setup is complete. Press Enter on
-**Open in Cortex Code** to start working in that folder. If Cortex Code
-is unavailable, the CLI offers VS Code when installed. Use `/edit` to open
-the current project later. Neither editor is required.
-
-Use `/run` for the optional sample and tests. Use `/check` for team guidance.
-You can work locally without registering the project or publishing anything.
-
-To resume later, run `~/ds-work/current/ds-preview` from your project folder.
-You do not have to create the project again.
-
-## Open the website
+## Website and coding agents
 
 ```sh
 ~/ds-work/current/tk open --port 0
 ```
 
-Use `~/ds-work/current/tk preview --port 0` to work with private drafts instead.
-Use the **Agent prompt** page for seeding. Stop the website with Control-C.
-Agent integration is optional: `sh ~/ds-installer/install.sh --agents` installs
-the user-level team skill for Codex and Claude Code. It refuses to overwrite
-different skills. Restart your agent to use it.
+This opens the published wiki. For local draft work, use
+`~/ds-work/current/tk preview --port 0` and follow **Agent prompt**. Use
+only documents and agents approved for this audience. Stop with Control-C.
 
-## What changes on update
+Optional: `sh ~/ds-installer/install.sh --agents` adds the team skill to
+the Codex and Claude Code user skill directories. Restart the agent and
+verify it sees **team-knowledge**. Setup refuses different existing skills.
+Cortex Code installations that read Claude skills can use it too. The
+generated skill pins this installation's wiki, not an incidental shell
+override. Do not install it into a profile for another audience.
 
-Git pull updates the distribution checkout. Running the installer switches
-`~/ds-work/current` to new code after setup succeeds. Use the current launchers,
-not a copy from a previous release. If setup fails, check the error and rerun
-the same installer; no need to delete the previous installation.
+## Join a team
 
-Your wiki is at `~/ds-work/team-knowledge`. For an original installation,
-this links to the wiki in `~/ds-work/Team-Knowledge-Mac/team-knowledge`.
-**Keep the original directory.** The installer doesn't move your projects,
-replace wiki files or modify your Git history, remotes, CI or hosted site.
-Previous releases stay in place. Existing custom `DS_TK` settings still select
-your external launcher instead of the bundled reader.
+For a **new** workstation, if a maintainer has given you a trusted private
+Team Knowledge repository, clone it into the empty destination **before**
+first setup. Use your own normal Git read access, never a collector token.
+For a self-managed GitLab host, set `GITLAB_URL` to the team's HTTPS origin
+in the environment used by your terminal and agent.
 
-Keep work files out of this public installer checkout. A new wiki starts empty
-with no remote. Use only approved private destinations for work content.
+```sh
+printf 'Trusted private wiki clone URL (no embedded credentials): ' &&
+IFS= read -r wiki_url &&
+mkdir -p ~/ds-work &&
+git clone -- "$wiki_url" ~/ds-work/team-knowledge
+```
+
+Paste the URL at the prompt. If the clone fails, stop.
+Then run **First install**. Check `~/ds-work/current/tk status --json` for
+the expected provider and branch before working. Do not replace
+an existing wiki. For a separate trusted checkout, the CLI also honors
+`DS_TK` set to that checkout's absolute `tk` launcher path.
+
+For a new team, the maintainer sets up a separate private repository, protected
+reviews and collection following `~/ds-work/team-knowledge/DEPLOY.md`.
+A project isn't shared just because it exists locally. Hosting, credentials,
+scheduled jobs and access-controlled publishing are separate from workstation setup.
+
+## What stays on your Mac
+
+Tools are under `~/ds-work/releases`; always use the stable launchers under
+`~/ds-work/current`. Your separate Git wiki is at `~/ds-work/team-knowledge`.
+On early installs it links to `~/ds-work/Team-Knowledge-Mac/team-knowledge`;
+**keep that original directory**. Setup leaves projects, wiki contents, Git
+history, remotes and hosted CI in place. Updating this reader does not update
+your team's server code. Keep all work files out of this public checkout.
