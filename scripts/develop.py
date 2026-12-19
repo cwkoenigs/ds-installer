@@ -150,12 +150,24 @@ def main():
             "--no-git",
         ],
     ):
-        result = subprocess.run(cmd, env=env, text=True, stdout=subprocess.PIPE)
+        result = subprocess.run(
+            cmd, env=env, cwd=env["TK_READER_WORKSPACE"], text=True, stdout=subprocess.PIPE, check=False
+        )
         if result.returncode:
             raise SystemExit(result.stdout or "Development check failed.")
         data = json.loads(result.stdout)
         if data.get("ok") is False or ("wiki" in data and Path(data["wiki"]) != DATA / "wiki"):
             raise SystemExit("Unexpected development workspace. Check .dev/wiki.")
+        if "wiki" in data:
+            revision = data["revision"]
+        if "create" in cmd:
+            plan = data["data"]
+            if (
+                not plan["dry_run"]
+                or plan["knowledge"]["knowledge_revision"] != revision
+                or Path(plan["directory"]).parent != DATA / "projects"
+            ):
+                raise SystemExit("Development scaffold does not match the local wiki and project folder.")
     print("Ready: local ck and tk · ML scaffold preview passed · no project created")
     print("Edit src/ds or src/tk, then rerun ./dev. Your installed tools are unchanged.")
     print("Try ./dev ck or ./dev tk open")

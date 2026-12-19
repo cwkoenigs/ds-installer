@@ -135,7 +135,8 @@ def assemble(source, output, ref):
 def build():
     if git("status", "--porcelain", "--", *INPUTS):
         raise SystemExit("Commit the source changes first. The release uses committed files only.")
-    ref = git("rev-parse", "HEAD")
+    # Release-only and documentation commits do not change the source snapshot.
+    ref = git("log", "-1", "--format=%H", "--", *INPUTS)
     dist = ROOT / "dist"
     if dist.is_symlink():
         raise SystemExit("Use a local dist directory.")
