@@ -1,0 +1,6 @@
+# Only what is specific to this project; everything else comes from the defaults file.
+deploy:
+  tag: "{{tag}}"
+  entrypoint: "{{pkg}}.job"
+  verify_packages: ["{{pkg}}"]
+tasks: {}

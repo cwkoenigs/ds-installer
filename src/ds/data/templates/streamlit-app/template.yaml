@@ -1,0 +1,2 @@
+description: A Streamlit app with separately tested data logic.
+extends: base

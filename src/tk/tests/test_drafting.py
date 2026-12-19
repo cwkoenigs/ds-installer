@@ -1,0 +1,241 @@
+"""No installed model account needed. Drive the same subprocess and HTTP paths as a user."""
+
+import fcntl
+import json
+import os
+import re
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
+
+from test_operations import clone_layout, commit
+
+import drafting
+import knowledge as k
+import work
+
+CLAIM = dict(
+    text="Keep unreported counts distinct from zero.",
+    source=1,
+    label="Dispatch guide",
+    quote="Missing counts are not zero",
+)
+PAGE = dict(kind="practice", title="Count reconciliation", claims=[CLAIM])
+REPLY = json.dumps({"pages": [PAGE]})
+
+
+class Drafting(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
+        self.root = clone_layout(self.home / "our wiki")
+        shutil.copy2(k.CODE / ".gitignore", self.root)
+        commit(self.root, "Ignore private drafts")
+        work.prepare(self.root)
+        self.source = self.root / work.INPUT / "dispatch-123456abcdef" / "Dispatch guide.md"
+        k.dump(self.source, "# Dispatch guide\n\nMissing counts are not zero.\n")
+        self.folder = self.root / work.DRAFT
+        self.bin = self.home / "tools"
+        self.bin.mkdir()
+        for name in ["cortex", "codex"]:
+            path = self.bin / name
+            path.write_text(f"""#!{sys.executable}
+import os, json, sys, pathlib
+folder = pathlib.Path(os.environ["HOME"])
+agent = pathlib.Path(sys.argv[0]).name
+assert sys.argv[1] == "exec"
+assert "Missing counts" not in str(sys.argv)
+assert "Missing counts" in sys.stdin.read()
+assert not (pathlib.Path.cwd() / 'knowledge.toml').exists()
+(folder / (agent + ".args")).write_text(json.dumps(sys.argv))
+if (folder / "blocked").exists():
+    sys.stderr.write("private error sentinel: --print mode is not available for subscription/trial accounts.")
+    sys.exit(1)
+pathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text({REPLY!r})
+""")
+            path.chmod(0o700)
+        self.env = dict(
+            PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
+            HOME=str(self.home),
+            TK_READER_WORKSPACE=str(self.root),
+            GIT_CONFIG_GLOBAL=os.devnull,
+            GIT_ALLOW_PROTOCOL="file",
+            GIT_CONFIG_NOSYSTEM="1",
+            LANG="en_US.UTF-8",
+        )
+        self.enterContext(patch.dict(os.environ, self.env))
+
+    def run_cli(self, *flags, success=True):
+        p = subprocess.run(
+            [sys.executable, "-B", k.CODE / "cli.py", "draft", *flags, "--json"],
+            cwd=self.home,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(p.returncode == 0, success, (p.stdout, p.stderr))
+        self.assertNotIn("Traceback", p.stderr)
+        return json.loads(p.stdout)
+
+    def test_default_cortex_cites_the_actual_line_and_never_publishes(self):
+        before = k.git(self.root, "rev-parse", "HEAD")
+        result = self.run_cli()
+        self.assertEqual(result["agent"], "cortex")
+        args = json.loads((self.home / "cortex.args").read_text())
+        self.assertEqual(args[args.index("--model") + 1], "claude-sonnet-5-5")
+        self.assertIn("--no-mcp", args)
+        self.assertNotIn("--bypass", args)
+        self.assertFalse((self.home / "codex.args").exists())
+        snapshot = work.review(self.root)
+        self.assertTrue(snapshot["review"])
+        self.assertIn("Dispatch guide, line 3", next(iter(snapshot["pages"].values()))["body"])
+        self.assertEqual(before, k.git(self.root, "rev-parse", "HEAD"))
+        self.assertFalse(k.git(self.root, "status", "--porcelain"))
+        self.assertIn("No new", self.run_cli(success=False)["error"])
+        self.assertEqual(len(list(self.folder.iterdir())), 1)
+
+    def test_choose_codex_if_absent_but_never_resend_on_failure(self):
+        (self.home / "blocked").touch()
+        error = self.run_cli(success=False)["error"]
+        self.assertIn("Cortex", error)
+        self.assertNotIn("sentinel", error)
+        self.assertFalse((self.home / "codex.args").exists())
+        self.assertFalse(list(self.folder.iterdir()))
+        (self.home / "blocked").unlink()
+        with patch.object(drafting, "agents", return_value={"codex": str(self.bin / "codex")}):
+            self.assertEqual(drafting.draft(self.root)["agent"], "codex")
+        args = json.loads((self.home / "codex.args").read_text())
+        self.assertIn("read-only", args)
+        self.assertEqual(args[-1], "-")
+        with patch.object(drafting, "agents", return_value={}):
+            with self.assertRaisesRegex(ValueError, "Install"):
+                drafting.draft(self.root)
+
+    def test_bad_claims_and_changed_sources_leave_no_partial_pages(self):
+        for bad in (
+            dict(source=99),
+            dict(quote="fictional evidence"),
+            dict(text="malformed [link]"),
+            dict(label="https://example.invalid"),
+            dict(text="Unexpected\nnew line"),
+        ):
+            response = json.dumps(
+                {"pages": [PAGE, dict(PAGE, title="Another", claims=[dict(CLAIM, **bad)])]}
+            )
+            with patch.object(drafting, "invoke", return_value=response), self.assertRaises(ValueError):
+                drafting.draft(self.root)
+            self.assertFalse(list(self.folder.iterdir()))
+
+        def change(*args):
+            self.source.write_text("The earlier source was withdrawn.")
+            return REPLY
+
+        with (
+            patch.object(drafting, "invoke", side_effect=change),
+            self.assertRaisesRegex(ValueError, "changed"),
+        ):
+            drafting.draft(self.root)
+        self.assertFalse(list(self.folder.iterdir()))
+
+    def test_no_edits_and_no_overlapping_runs(self):
+        path = self.folder / "practice-count-reconciliation.md"
+        path.write_text("Human notes, not ready yet")
+        reply = json.dumps({"pages": [dict(PAGE, title="First"), PAGE]})
+        with (
+            patch.object(drafting, "invoke", return_value=reply),
+            self.assertRaisesRegex(ValueError, "No files replaced"),
+        ):
+            drafting.draft(self.root)
+        self.assertEqual(list(self.folder.iterdir()), [path])
+        self.assertEqual(path.read_text(), "Human notes, not ready yet")
+        fd = os.open(self.root / ".sites", os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with self.assertRaisesRegex(ValueError, "already running"):
+            drafting.draft(self.root)
+
+    def test_secret_or_stale_preview_never_invokes_agent(self):
+        stamp = work.stamp(self.root)
+        self.source.write_text("password: " + "x" * 25)
+        with patch.object(drafting, "invoke") as run:
+            with self.assertRaisesRegex(ValueError, "Refresh"):
+                drafting.draft(self.root, expected=stamp)
+            with self.assertRaisesRegex(ValueError, "secret"):
+                drafting.draft(self.root)
+            run.assert_not_called()
+
+    def test_pdf_locator(self):
+        self.assertEqual(
+            drafting.locator("Page 1: a\nPage 3: Missing\ncounts are not zero", CLAIM["quote"], True),
+            "page 3",
+        )
+
+    @unittest.skipUnless(shutil.which("zensical"), "needs site renderer")
+    def test_private_preview_button_and_citations(self):
+        proc = subprocess.Popen(
+            [sys.executable, "-B", k.CODE / "server.py", "--work", "--port", "0", "--json"],
+            cwd=self.home,
+            env=self.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            self.assertTrue(select.select([proc.stdout], [], [], 45)[0])
+            line = proc.stdout.readline()
+            self.assertTrue(line, proc.stderr.read()[-500:] if not line else "")
+            url = json.loads(line)["url"]
+            http = build_opener(ProxyHandler({}))
+
+            def get(path):
+                with http.open(url + path, timeout=25) as r:
+                    return r.read().decode()
+
+            info = json.loads(get("session"))
+            self.assertEqual([a["name"] for a in info["agents"]], ["cortex", "codex"])
+            stamp = re.search(r'data-stamp="([a-f0-9]+)"', get(""))[1]
+            self.assertNotIn("Agent prompt", get(""))
+            self.assertFalse((self.home / "cortex.args").exists())
+
+            def post(path="draft", origin=url[:-1], token=info["token"], **args):
+                req = Request(
+                    url + path,
+                    data=json.dumps(dict({"agent": "cortex", "stamp": stamp}, **args)).encode(),
+                    headers={"Origin": origin, "X-Knowledge": token, "Content-Type": "application/json"},
+                )
+                with http.open(req, timeout=15) as r:
+                    return json.load(r)
+
+            for invalid in [
+                dict(path="projects"),
+                dict(origin="https://other.invalid"),
+                dict(token="x"),
+                dict(agent="anything"),
+                dict(program="/bin/false"),
+                dict(stamp="outdated"),
+            ]:
+                with self.assertRaises(HTTPError):
+                    post(**invalid)
+            self.assertFalse((self.home / "cortex.args").exists())
+            self.assertEqual(post()["cited"], 1)
+            self.assertIn("Count reconciliation", get(""))
+            html = get("sources/")
+            self.assertIn("Dispatch guide.md", html)
+            self.assertNotIn("123456abcdef", html)
+            self.assertNotRegex(html, r">D[a-f0-9]{12}<")
+            self.assertNotIn("Missing counts are not zero", get("search.json"))
+            self.assertNotIn('id="draft-action"', html)
+            with self.assertRaises(HTTPError):
+                post()
+        finally:
+            proc.terminate()
+            proc.communicate(timeout=10)

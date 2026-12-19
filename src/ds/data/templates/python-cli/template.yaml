@@ -1,0 +1,2 @@
+description: A Python command with a tested entry point.
+extends: base

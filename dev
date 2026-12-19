@@ -1,0 +1,8 @@
+#!/bin/sh
+# Local development uses this checkout, never the installed ck or tk.
+set -eu
+cd "$(dirname "$0")"
+unset PYTHONPATH PYTHONHOME VIRTUAL_ENV UV_PROJECT_ENVIRONMENT TK_READER_WORKSPACE TK_SELECTED_FROM
+unset DS_TK DS_WORKSPACE DS_DEFAULTS DS_FAKE DS_PROJECTS_DIR DS_CLI_NAME
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+exec uv --no-config run --locked --python 3.12 python -B scripts/develop.py "$@"

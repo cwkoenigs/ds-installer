@@ -1,0 +1,19 @@
+#!/bin/sh
+# Keep the caller's working directory: check and record belong to their project.
+set -eu
+entry=$0
+while [ -L "$entry" ]; do
+    target=$(readlink "$entry")
+    case "$target" in /*) entry=$target ;; *) entry="$(dirname "$entry")/$target" ;; esac
+done
+kit=$(CDPATH= cd -P "$(dirname "$entry")" && pwd)
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+if command -v python3.12 >/dev/null 2>&1; then
+    exec python3.12 -EsB "$kit/cli.py" "$@"
+fi
+if command -v uv >/dev/null 2>&1; then
+    exec uv --no-config run --no-project --python 3.12 python -EsB "$kit/cli.py" "$@"
+fi
+echo 'tk needs uv or Python 3.12 on PATH' >&2
+exit 1

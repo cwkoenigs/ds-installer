@@ -1,0 +1,14 @@
+/.venv/
+/.dev/
+/ds-work/
+/dist/
+/build/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+.env
+.env.*
+work-documents/
+work-draft/

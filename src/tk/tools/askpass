@@ -1,0 +1,12 @@
+#!/bin/sh
+# Git reads this process's stdout directly. No credentials in clone URLs or arguments.
+case "$1" in
+  *Username*) printf '%s\n' "$KNOWLEDGE_GIT_USER" ;;
+  *Password*)
+    case "$KNOWLEDGE_GIT_ROLE" in
+      KNOWLEDGE_REVIEW_TOKEN) printf '%s\n' "$KNOWLEDGE_REVIEW_TOKEN";;
+      KNOWLEDGE_CREATE_TOKEN) printf '%s\n' "$KNOWLEDGE_CREATE_TOKEN";;
+      *) exit 1;;
+    esac ;;
+  *) exit 1 ;;
+esac

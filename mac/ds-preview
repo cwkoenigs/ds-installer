@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
+runtime="$root/runtime/.venv/bin/ds-preview"
+test -x "$runtime" || { echo "Run sh Setup.command from the kit folder first." >&2; exit 1; }
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export DS_TK="${DS_TK:-$root/team-knowledge/tk}"
+unset PYTHONHOME PYTHONPATH
+exec "$runtime" "$@"

@@ -1,0 +1,15 @@
+# Defaults for every project on this machine. Copy to ~/.ds/defaults.yaml (or point DS_DEFAULTS at
+# a file) and fill in your team's values. A project's ds.yaml can override any `deploy` key.
+create:
+  base_path: ~/ds-work/projects
+  python_version: "3.12"
+deploy:
+  connection: default
+  database: ""
+  schema: ""
+  warehouse: ""
+  compute_pool: ""
+  repository: ""
+  registry: ""
+  stage: ""
+  from_image: python:3.12-slim

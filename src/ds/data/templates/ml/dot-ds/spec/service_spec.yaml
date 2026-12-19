@@ -1,0 +1,14 @@
+spec:
+  containers:
+    - name: ml-service
+      image: {{name}}:{{tag}}
+      args: ["{{name}}-service"]
+      env:
+        PORT: "8501"
+      resources:
+        requests: {cpu: "1", memory: 2Gi}
+        limits: {cpu: "2", memory: 4Gi}
+  endpoints:
+    - name: http
+      port: 8501
+      public: false

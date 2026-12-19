@@ -1,0 +1,81 @@
+{
+  "format": 1,
+  "starters": {
+    "analysis": {
+      "dependencies": [],
+      "description": "A repeatable Python analysis with a sample report.",
+      "entrypoint": "",
+      "files": {
+        "scripts/run_analysis.py": "\"\"\"Print the sample summary: `uv run python scripts/run_analysis.py`.\"\"\"\n\nimport json\n\nfrom {{package}}.analysis import SAMPLE, summarize\n\nif __name__ == \"__main__\":\n    print(json.dumps(summarize(SAMPLE)))\n",
+        "src/__package__/__init__.py": "\"\"\"{{name}}: An analysis project with a sample notebook and smoke tests.\"\"\"\n\n__version__ = \"0.1.0\"\n",
+        "src/__package__/analysis.py": "\"\"\"Small, dependency-free analysis helpers used by the sample notebook and the smoke test.\"\"\"\n\nfrom statistics import mean\n\nSAMPLE = [{\"member\": \"A\", \"value\": 2}, {\"member\": \"B\", \"value\": 5}, {\"member\": \"C\", \"value\": 9}]\n\n\ndef summarize(records: list[dict]) -> dict:\n    \"\"\"Count, sum and mean of the `value` field.\"\"\"\n    values = [row[\"value\"] for row in records]\n    return {\"count\": len(values), \"sum\": sum(values), \"mean\": round(mean(values), 4) if values else 0.0}\n",
+        "tests/test_import.py": "import {{package}}\n\n\ndef test_package_imports():\n    assert {{package}}.__version__ == \"0.1.0\"\n",
+        "tests/test_smoke.py": "from {{package}}.analysis import SAMPLE, summarize\n\n\ndef test_summarize_sample():\n    assert summarize(SAMPLE) == {\"count\": 3, \"sum\": 16, \"mean\": 5.3333}\n\n\ndef test_summarize_empty():\n    assert summarize([]) == {\"count\": 0, \"sum\": 0, \"mean\": 0.0}\n"
+      },
+      "run": "uv run python scripts/run_analysis.py",
+      "source": "analysis"
+    },
+    "ml-pipeline": {
+      "dependencies": [],
+      "description": "A local ML pipeline with a tested batch job. Use ds create --type ml for Snowflake.",
+      "entrypoint": "",
+      "files": {
+        "src/__package__/__init__.py": "\"\"\"{{name}}: A deployable ML project with a sample pipeline.\"\"\"\n\n__version__ = \"0.1.0\"\n",
+        "src/__package__/data.py": "\"\"\"Sample input, so the project runs as created. Replace it with your own loader.\"\"\"\n\nRECORDS = [{\"member\": \"A\", \"value\": 2}, {\"member\": \"B\", \"value\": 5}, {\"member\": \"C\", \"value\": 9}]\n",
+        "src/__package__/features.py": "\"\"\"Feature engineering.\"\"\"\n\n\ndef build_features(records: list[dict]) -> list[dict]:\n    \"\"\"Add each member's share of the total value.\"\"\"\n    total = sum(row[\"value\"] for row in records)\n    return [\n        {\"member\": row[\"member\"], \"value\": row[\"value\"], \"share\": round(row[\"value\"] / total, 6) if total else 0.0}\n        for row in records\n    ]\n",
+        "src/__package__/inference.py": "\"\"\"Inference with a fitted baseline model.\"\"\"\n\n\ndef predict(model: dict, features: list[dict]) -> list[dict]:\n    return [\n        {\"member\": row[\"member\"], \"prediction\": model[\"mean\"], \"residual\": round(row[\"value\"] - model[\"mean\"], 6)}\n        for row in features\n    ]\n",
+        "src/__package__/job.py": "\"\"\"Batch entrypoint: `python -m {{package}}.job`. Runs the pipeline and prints one JSON summary line.\"\"\"\n\nimport json\nimport sys\n\nfrom .data import RECORDS\nfrom .pipeline import run_pipeline\n\n\ndef main() -> int:\n    result = run_pipeline(RECORDS)\n    print(json.dumps({\"count\": result[\"count\"], \"sum\": result[\"sum\"], \"status\": \"complete\"}))\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n",
+        "src/__package__/monitoring.py": "\"\"\"Monitoring: summary numbers and a sanity check for one run.\"\"\"\n\n\ndef summarize(records: list[dict], predictions: list[dict]) -> dict:\n    return {\n        \"count\": len(records),\n        \"sum\": sum(row[\"value\"] for row in records),\n        \"max_abs_residual\": max((abs(p[\"residual\"]) for p in predictions), default=0.0),\n    }\n\n\ndef check(summary: dict) -> None:\n    if summary[\"count\"] == 0:\n        raise ValueError(\"no input records: refusing to report an empty run as complete\")\n",
+        "src/__package__/pipeline.py": "\"\"\"End-to-end pipeline: features -> train -> predict -> monitor.\"\"\"\n\nfrom .features import build_features\nfrom .inference import predict\nfrom .monitoring import check, summarize\nfrom .train import fit\n\n\ndef run_pipeline(records: list[dict]) -> dict:\n    features = build_features(records)\n    model = fit(features)\n    predictions = predict(model, features)\n    summary = summarize(records, predictions)\n    check(summary)\n    return {**summary, \"model\": model, \"predictions\": predictions}\n",
+        "src/__package__/train.py": "\"\"\"Training: a mean baseline, small enough to verify by hand.\"\"\"\n\nfrom statistics import mean\n\n\ndef fit(features: list[dict]) -> dict:\n    values = [row[\"value\"] for row in features]\n    return {\"kind\": \"mean-baseline\", \"mean\": round(mean(values), 6) if values else 0.0, \"rows\": len(values)}\n",
+        "tests/test_import.py": "import {{package}}\n\n\ndef test_package_imports():\n    assert {{package}}.__version__ == \"0.1.0\"\n",
+        "tests/test_job.py": "import json\n\nfrom {{package}}.job import main\n\n\ndef test_job_prints_the_summary(capsys):\n    assert main() == 0\n    assert json.loads(capsys.readouterr().out) == {\"count\": 3, \"sum\": 16, \"status\": \"complete\"}\n",
+        "tests/test_pipeline.py": "from {{package}}.data import RECORDS\nfrom {{package}}.pipeline import run_pipeline\n\n\ndef test_pipeline_summary():\n    result = run_pipeline(RECORDS)\n    assert (result[\"count\"], result[\"sum\"]) == (3, 16)\n    assert result[\"model\"][\"kind\"] == \"mean-baseline\"\n    assert len(result[\"predictions\"]) == 3\n"
+      },
+      "run": "uv run python -m {package}.job",
+      "source": "ml"
+    },
+    "python-cli": {
+      "dependencies": [],
+      "description": "A Python command with a tested entry point.",
+      "entrypoint": "{package}.cli:main",
+      "files": {
+        "src/__package__/__init__.py": "\"\"\"{{name}}: A Python command with a tested entry point.\"\"\"\n\n__version__ = \"0.1.0\"\n",
+        "src/__package__/cli.py": "\"\"\"A small command with no third-party runtime packages.\"\"\"\n\nfrom argparse import ArgumentParser\nfrom importlib.metadata import version\n\n\ndef main(args=None):\n    parser = ArgumentParser(prog=\"{{name}}\")\n    parser.add_argument(\"--version\", action=\"version\", version=version(parser.prog))\n    commands = parser.add_subparsers(dest=\"command\", required=True)\n    hello = commands.add_parser(\"hello\", help=\"Print a greeting.\")\n    hello.add_argument(\"--name\", default=\"world\")\n    parsed = parser.parse_args(args)\n    print(f\"Hello, {parsed.name}.\")\n\n\nif __name__ == \"__main__\":\n    main()\n",
+        "tests/test_cli.py": "from {{package}}.cli import main\n\n\ndef test_greeting(capsys):\n    main([\"hello\", \"--name\", \"Team\"])\n    assert capsys.readouterr().out == \"Hello, Team.\\n\"\n",
+        "tests/test_import.py": "import {{package}}\n\n\ndef test_package_imports():\n    assert {{package}}.__version__ == \"0.1.0\"\n"
+      },
+      "run": "uv run {name} hello",
+      "source": "python-cli"
+    },
+    "python-package": {
+      "dependencies": [],
+      "description": "An importable Python library with example tests.",
+      "entrypoint": "",
+      "files": {
+        "src/__package__/__init__.py": "\"\"\"{{name}}: An importable Python library with example tests.\"\"\"\n\n__version__ = \"0.1.0\"\n",
+        "src/__package__/metrics.py": "\"\"\"An example public function. Keep callers independent of internal storage.\"\"\"\n\n\ndef fraction(part, total):\n    \"\"\"Return the share, or None when the denominator is zero.\"\"\"\n    return part / total if total else None\n",
+        "tests/test_import.py": "import {{package}}\n\n\ndef test_package_imports():\n    assert {{package}}.__version__ == \"0.1.0\"\n",
+        "tests/test_metrics.py": "from {{package}}.metrics import fraction\n\n\ndef test_share():\n    assert fraction(3, 4) == 0.75\n\n\ndef test_undefined_share():\n    assert fraction(0, 0) is None\n"
+      },
+      "run": "uv run python -c \"from {package}.metrics import fraction; print(fraction(3, 4))\"",
+      "source": "python-package"
+    },
+    "streamlit-app": {
+      "dependencies": [
+        "streamlit>=1.30"
+      ],
+      "description": "A Streamlit app with separately tested data logic.",
+      "entrypoint": "",
+      "files": {
+        "app.py": "\"\"\"Keep display code separate from the calculation.\"\"\"\n\nimport streamlit as st\n\nfrom {{package}}.data import totals\n\nst.title(\"{{name}}\")\nsample = [(\"West\", 4), (\"East\", 3), (\"West\", 1)]\nst.table([{\"Warehouse\": key, \"Units\": value} for key, value in totals(sample).items()])\n",
+        "src/__package__/__init__.py": "\"\"\"{{name}}: A Streamlit app with separately tested data logic.\"\"\"\n\n__version__ = \"0.1.0\"\n",
+        "src/__package__/data.py": "\"\"\"Summarize input records without a running web app.\"\"\"\n\n\ndef totals(records):\n    result = {}\n    for warehouse, units in records:\n        result[warehouse] = result.get(warehouse, 0) + units\n    return result\n",
+        "tests/test_data.py": "from {{package}}.data import totals\n\n\ndef test_totals_by_warehouse():\n    assert totals([(\"West\", 4), (\"East\", 3), (\"West\", 1)]) == {\"West\": 5, \"East\": 3}\n\n\ndef test_empty_input():\n    assert totals([]) == {}\n",
+        "tests/test_import.py": "import {{package}}\n\n\ndef test_package_imports():\n    assert {{package}}.__version__ == \"0.1.0\"\n"
+      },
+      "run": "uv run streamlit run app.py",
+      "source": "streamlit-app"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+.venv/
+.sites/
+.cache/
+public/
+__pycache__/
+*.pyc
+.DS_Store
+.ruff_cache/
+.env*
+*.zip
+
+.inputs/
+
+.runtime/
+.sources/
+.projects/
+dist/
+*.tmp
+.vercel/
+
+PACKAGE.json
+.public.previous/
+.public.owner
+..public.previous.owner
+
+# Local onboarding recipe (may contain machine-specific paths)
+/seed.toml
+
+# Original work documents and the agent's unpublished drafts stay local.
+/work-documents/
+/work-draft/

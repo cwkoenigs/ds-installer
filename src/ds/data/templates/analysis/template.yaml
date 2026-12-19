@@ -1,0 +1,3 @@
+# What `ds create --type analysis` builds: base's files, then this directory's on top.
+description: An analysis project with a sample notebook and smoke tests.
+extends: base

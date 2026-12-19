@@ -1,0 +1,8 @@
+spec:
+  containers:
+    - name: ml-job
+      image: {{name}}:{{tag}}
+      args: ["{{name}}-job"]
+      resources:
+        requests: {cpu: "1", memory: 4Gi}
+        limits: {cpu: "4", memory: 8Gi}

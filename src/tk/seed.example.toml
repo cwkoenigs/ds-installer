@@ -1,0 +1,26 @@
+# Copy to seed.toml. Replace these examples with your team's actual sources.
+# Keep [wiki], one or more [[references]], or both. No tokens belong here.
+version = 1
+
+[wiki]
+provider = "gitlab"  # Or "github" with organization/repository names.
+gitlab_url = "https://gitlab.example.com"  # Remove for GitHub. Must match GITLAB_URL.
+repository = "data/team-knowledge"
+projects = ["data/order-forecast", "data/dispatch-report"]
+
+[[references]]
+label = "practices"
+repository = "data/engineering-handbook"
+paths = ["shared/guidebook.md", "docs/adr"]
+
+# Local alternative: replace the [wiki] and [[references]] blocks above.
+# Project directory is relative to the wiki. Checkout is relative to this recipe.
+# [wiki]
+# provider = "local"
+# directory = "../projects"
+# projects = ["order-forecast", "dispatch-report"]
+#
+# [[references]]
+# label = "practices"
+# checkout = "../engineering-handbook"
+# paths = ["shared/guidebook.md", "docs/adr"]

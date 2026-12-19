@@ -1,0 +1,26 @@
+[project]
+name = "{{name}}"
+version = "0.1.0"
+description = "{{description}}"
+readme = "README.md"
+requires-python = "{{requires_python}}"
+# The ML SDK lives in this project's environment, never in the ds CLI's own environment.
+dependencies = ["snowflake-ml-python>=1.48.0"]
+
+[project.scripts]
+{{name}}-job = "{{pkg}}.job:main"
+{{name}}-service = "{{pkg}}.service:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ipykernel>=6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{pkg}}"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,29 @@
+[project]
+site_name = "Team knowledge"
+site_description = "Project evidence, shared knowledge and reviewed standards."
+copyright = "Team knowledge · Published from Git"
+extra_css = ["static/style.css"]
+extra_javascript = ["static/site.js"]
+# RUN_NAVIGATION
+
+[project.theme]
+variant = "modern"
+font = false
+icon.logo = "lucide/library"
+features = ["navigation.sections", "navigation.path", "navigation.top", "navigation.footer", "search.highlight", "content.code.copy", "toc.follow"]
+
+[[project.theme.palette]]
+primary = "black"
+accent = "black"
+scheme = "default"
+media = "(prefers-color-scheme: light)"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+primary = "black"
+accent = "black"
+scheme = "slate"
+media = "(prefers-color-scheme: dark)"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"

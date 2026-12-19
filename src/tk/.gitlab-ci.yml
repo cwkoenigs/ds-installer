@@ -1,0 +1,54 @@
+image: python:3.12
+stages: [verify, curate, deploy]
+variables:
+  GIT_DEPTH: "0"
+  GITLAB_URL: "$CI_SERVER_URL"
+
+verify:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"'
+      when: never
+    - when: on_success
+  stage: verify
+  timeout: 10m
+  script:
+    - python -m pip install --retries 3 -r requirements.txt
+    - python -m unittest discover -s tests
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+        python team.py check-review "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      fi
+    - python team.py build
+
+maintain:
+  stage: curate
+  timeout: 20m
+  resource_group: knowledge-review
+  needs: []
+  rules:
+    - if: '$KNOWLEDGE_ENABLED == "true" && $CI_PROJECT_VISIBILITY == "private" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")'
+  variables:
+    KNOWLEDGE_HOST: gitlab
+    KNOWLEDGE_REPO: "$CI_PROJECT_PATH"
+  script:
+    - git branch -f "$CI_DEFAULT_BRANCH" "$CI_COMMIT_SHA"
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = web ] && [ -n "${KNOWLEDGE_REGISTER_SOURCE:-}" ]; then
+        python team.py maintain --submit --register-source="$KNOWLEDGE_REGISTER_SOURCE"
+      else
+        python team.py maintain --submit
+      fi
+
+publish:
+  stage: deploy
+  timeout: 10m
+  resource_group: knowledge-pages
+  pages:
+    publish: public
+  rules:
+    - if: '$KNOWLEDGE_PRIVATE_PAGES == "true" && $CI_PROJECT_VISIBILITY == "private" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
+  script:
+    - python team.py check-pages
+    - python -m pip install --retries 3 -r requirements.txt
+    - python team.py build

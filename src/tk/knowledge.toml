@@ -1,0 +1,22 @@
+[knowledge]
+title = "Team Knowledge"
+branch = "main"
+repository = ""
+url = ""
+
+[collection]
+provider = "local"
+directory = ".sources"
+namespace = ""
+repositories = []
+exclude = []
+discover = false
+max_file_bytes = 524288
+
+[creation]
+directory = "../projects"
+github_owner = ""
+gitlab_namespace = ""
+
+[review]
+stale_days = 180

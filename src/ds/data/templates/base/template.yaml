@@ -1,0 +1,5 @@
+# What `ds create --type base` builds. Every other file in this directory is copied into the new
+# project: a `dot-x` path part becomes `.x`, `__pkg__` in a path becomes the package name, and
+# {{name}}, {{pkg}}, {{description}}, {{requires_python}}, {{python_minor}}, {{tag}}, {{example}} and {{expected}} in a
+# file are filled in. A new template is a new directory with its own template.yaml.
+description: A minimal Python project.
