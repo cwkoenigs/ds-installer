@@ -206,21 +206,35 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    A URL uses a temporary shallow clone with your existing Git access.
    This is a snapshot, not registration for scheduled collection. Run the
    same command to refresh. TK will not replace a manually edited copy.
-2. Run **`tk preview`**. Check the input list, then select **Agent prompt**.
-   Paste the prompt into your work-approved coding agent. When it finishes,
-   refresh and check each claim against its cited source. To search inputs
-   yourself, use `tk find --inputs "cutoff"`. Text and Mac PDFs with
-   selectable text are searchable. Scans, images and Office files may need
-   an approved reader or OCR; TK reports limits rather than guessing.
+2. Run **`tk preview`**. Review the filenames, then click **Draft with Cortex**.
+   Cortex Code uses Sonnet 5.5 (`claude-sonnet-5-5`). If only Codex is
+   installed, you’ll see **Draft with Codex**. When both are present you
+   can choose either. Keep Terminal running. Open a generated page and
+   follow its citations back to the named document and line or page.
 3. After checking the citations, a maintainer in a current wiki checkout can
    run `tk preview --check` and use the printed `tk preview --stage` command.
    Review the branch before sharing it through your normal Git review.
 
-**What stays private:** TK keeps an ignored working copy for checking
-citations. It does not upload the source, write to the project, call a model,
-or publish a standard. Use only approved inputs and tools. `tk find --draft`
-searches local summaries; plain `tk find` and `tk open` read the published
-wiki. Only reviewed summaries belong there. A standard needs separate approval.
+**What the agent receives:** opening the preview does not invoke a model.
+A click sends extracted text from previously uncited inputs to the selected
+CLI's provider. Use only accounts and documents approved for this audience.
+TK checks each quoted passage against the source before it writes new local
+pages. This checks the citation, not the interpretation. No automatic
+publishing, policy changes, or replacement of your existing drafts.
+
+**No copy and paste needed.** From Terminal, `tk draft` runs the same action.
+Use `tk draft --agent codex` to choose Codex explicitly. Cortex requires
+batch access through your Snowflake account. After a Cortex error, switching
+to Codex requires a new click or command; TK never resends text silently.
+If neither CLI is installed, `tk preview --prompt` is still available.
+
+The built-in reader handles UTF-8 Markdown, text, reStructuredText, CSV,
+TSV and selectable text in Mac PDFs. Export scans and other formats to
+searchable PDF or text first. Each request takes up to 180,000 UTF-8 bytes,
+skipping whole files rather than cutting passages. Check the notices for gaps.
+Use `tk find --inputs "cutoff"` for local source text, `tk find --draft "cutoff"`
+for drafts, and `tk find "cutoff"` for published knowledge. Only separately
+approved standards are requirements.
 
 ## Website and coding agents
 
@@ -229,7 +243,7 @@ tk open
 ```
 
 This opens the published wiki. For local draft work, use
-`tk preview` and follow **Agent prompt**. Use
+`tk preview` and choose **Draft with Cortex** or **Draft with Codex**. Use
 only documents and agents approved for this audience. Stop with Control-C.
 
 Optional: from the same folder, run `sh ds-tools/install.sh --agents`
