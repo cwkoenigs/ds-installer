@@ -208,7 +208,7 @@ def build(root, output, revision):
     if not count:
         intro += [
             "## Add your first source",
-            "In a second Terminal tab, run `tk ingest`. Drag in a document or project folder, then refresh this page.",
+            "In a second Terminal tab, run `tk ingest`. Drag in documents or a folder; the draft appears here when it finishes. Refresh this page.",
         ]
     else:
         summary = f"{count} source{'s' if count != 1 else ''}"

@@ -175,40 +175,56 @@ have or a project's documentation. **Select the destination wiki first.**
 If you cloned it already, run `tk connect .` inside that clone once.
 Check the folder with `tk status`. Use a separate wiki checkout per team.
 
-1. Run **`tk ingest`**. Drag one approved file or project folder into the
-   Terminal prompt and press Return. Or give it an HTTPS **project** clone
-   URL without credentials. These are alternatives, not a checklist:
+1. Run **`tk ingest`**. Drag one or more approved documents, a folder of
+   documents or a project folder into the Terminal prompt and press Return.
+   Or give it an HTTPS **project** clone URL without credentials. These are
+   alternatives, not a checklist:
 
    ```sh
-   tk ingest "$HOME/Documents/Operations guide.pdf"
+   tk ingest "$HOME/Documents/Team docs"     # every supported document inside
+   tk ingest "$HOME/Documents/Operations guide.pdf" notes.md
    tk ingest .                   # from the source project, not the wiki
    tk ingest https://gitlab.example.com/group/project.git --dry-run
    ```
 
-   Remove `--dry-run` to save the previewed inputs. A repository supplies
-   its committed README.md and eligible Markdown, text and reStructuredText
-   files under docs/, not working edits or code. For a local clone, fetch
-   first if needed: TK uses the last fetched default branch when available.
-   A URL uses a temporary shallow clone with your existing Git access.
-   This is a snapshot, not registration for scheduled collection. Run the
-   same command to refresh. TK will not replace a manually edited copy.
-2. Run **`tk preview`**. Review the filenames, then click **Draft with Cortex**.
-   Cortex Code uses Sonnet 5.5 (`claude-sonnet-5-5`). If only Codex is
-   installed, you’ll see **Draft with Codex**. When both are present you
-   can choose either. Keep Terminal running. Open a generated page and
-   follow its citations back to the named document and line or page.
-3. After checking the citations, a maintainer in a current wiki checkout can
+   That one command saves the inputs and, if Cortex Code or Codex is
+   installed, has the model write cited draft pages for **all** of them right
+   away, batch after batch. You don't approve each document or each batch.
+   Use `--dry-run` to list what would be read without saving or sending
+   anything, or `--no-draft` to save the inputs only.
+   A folder that isn't a Git checkout supplies each supported document in it,
+   skipping hidden files, code and agent instruction files. A document that
+   fails a check (for example a suspected secret) is skipped with its reason
+   and the rest continue. A repository supplies its committed README.md and
+   eligible Markdown, text and reStructuredText files under docs/, not working
+   edits or code. For a local clone, fetch first if needed: TK uses the last
+   fetched default branch when available. A URL uses a temporary shallow clone
+   with your existing Git access. This is a snapshot, not registration for
+   scheduled collection. Run the same command to refresh. TK will not replace
+   a manually edited copy.
+2. Run **`tk preview`** to read the draft. Open a generated page and follow
+   its citations back to the named document and line or page. Cortex Code
+   uses Sonnet 5.5 (`claude-sonnet-5-5`); Codex is used if Cortex isn't
+   installed. **Draft with Cortex** or **Draft with Codex** in the preview
+   drafts any sources added since.
+3. When the draft reads well, a maintainer in a current wiki checkout can
    run `tk preview --check` and use the printed `tk preview --stage` command.
-   Review the branch before sharing it through your normal Git review.
+   Review the branch before sharing it through your normal Git review. This
+   is the one human check: nothing is published before it.
 
-**What the agent receives:** opening the preview does not invoke a model.
-A click sends extracted text from previously uncited inputs to the selected
-CLI's provider. Use only accounts and documents approved for this audience.
-TK checks each quoted passage against the source before it writes new local
-pages. This checks the citation, not the interpretation. No automatic
-publishing, policy changes, or replacement of your existing drafts.
+**What the agent receives:** `tk ingest` (without `--dry-run` or
+`--no-draft`), `tk draft` or a click on **Draft with…** sends extracted text
+from previously uncited inputs to the installed CLI's provider. Each input is
+sent once per run. Use only accounts and documents approved for this audience.
+The model does the editorial work: it merges sources, reconciles names and
+writes what the evidence supports, and keeps **Open questions** for real
+conflicts between sources. TK checks each quoted passage against the source
+before it writes new local pages. This checks the citation, not the
+interpretation. No automatic publishing, policy changes, or replacement of
+your existing drafts. A new page whose title matches an existing draft gets
+a numbered file instead.
 
-**No copy and paste needed.** From Terminal, `tk draft` runs the same action.
+**Later batches:** `tk draft` drafts every source added since the last run.
 Use `tk draft --agent codex` to choose Codex explicitly. Cortex requires
 batch access through your Snowflake account. After a Cortex error, switching
 to Codex requires a new click or command; TK never resends text silently.
@@ -216,8 +232,8 @@ If neither CLI is installed, `tk preview --prompt` is still available.
 
 The built-in reader handles UTF-8 Markdown, text, reStructuredText, CSV,
 TSV and selectable text in Mac PDFs. Export scans and other formats to
-searchable PDF or text first. Each request takes up to 180,000 UTF-8 bytes,
-skipping whole files rather than cutting passages. Check the notices for gaps.
+searchable PDF or text first. Each request takes up to 180,000 UTF-8 bytes;
+larger intakes go in several requests without cutting passages. Check the notices for gaps.
 Use `tk find --inputs "cutoff"` for local source text, `tk find --draft "cutoff"`
 for drafts, and `tk find "cutoff"` for published knowledge. Only separately
 approved standards are requirements.

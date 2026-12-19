@@ -44,6 +44,8 @@ def labelled(label, value):
         "accepted": "ok",
         "created": "ok",
         "saved": "ok",
+        "drafted": "ok",
+        "stopped": "warn",
         "published": "ok",
         "warning": "warn",
         "review": "warn",
@@ -86,8 +88,8 @@ def home():
         (
             "Your workspace",
             [
-                ("ingest", "Add a document or repository to private inputs"),
-                ("preview", "Draft with Cortex or Codex and review citations"),
+                ("ingest", "Add documents, a folder or a repository and draft pages"),
+                ("preview", "Read the draft and its citations"),
                 ("draft", "Write cited drafts using the installed agent CLI"),
                 ("adopt", "Use or create a local wiki folder"),
                 ("connect", "Read a remote wiki by HTTPS URL"),
@@ -102,7 +104,7 @@ def home():
         for name, description in items:
             print("    " + paint(f"tk {name}".ljust(15), "ok") + description)
     print()
-    paragraph("Start with tk ingest and drag a document into Terminal.", "strong", indent=INDENT)
+    paragraph("Start with tk ingest and drag documents or a folder into Terminal.", "strong", indent=INDENT)
     paragraph("Use tk COMMAND --help for options, or --json for agents.", "muted", indent=INDENT)
 
 

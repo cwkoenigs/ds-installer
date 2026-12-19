@@ -150,13 +150,16 @@ pathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text({REPLY!r})
         path = self.folder / "practice-count-reconciliation.md"
         path.write_text("Human notes, not ready yet")
         reply = json.dumps({"pages": [dict(PAGE, title="First"), PAGE]})
-        with (
-            patch.object(drafting, "invoke", return_value=reply),
-            self.assertRaisesRegex(ValueError, "No files replaced"),
-        ):
+        with patch.object(drafting, "invoke", return_value=reply):
             drafting.draft(self.root)
-        self.assertEqual(list(self.folder.iterdir()), [path])
         self.assertEqual(path.read_text(), "Human notes, not ready yet")
+        self.assertEqual(
+            sorted(f.name for f in self.folder.iterdir()),
+            ["practice-count-reconciliation-2.md", "practice-count-reconciliation.md", "practice-first.md"],
+        )
+        for f in self.folder.iterdir():
+            f.unlink()
+        path.write_text("Human notes, not ready yet")
         fd = os.open(self.root / ".sites", os.O_RDONLY)
         self.addCleanup(os.close, fd)
         fcntl.flock(fd, fcntl.LOCK_EX)
@@ -172,6 +175,52 @@ pathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text({REPLY!r})
             with self.assertRaisesRegex(ValueError, "secret"):
                 drafting.draft(self.root)
             run.assert_not_called()
+
+    def test_one_run_drafts_every_batch_and_sends_each_source_once(self):
+        second = self.root / work.INPUT / "dispatch-abcdef123456" / "Second guide.md"
+        k.dump(second, "# Second guide\n\nMissing counts are not zero here either.\n")
+        silent = self.root / work.INPUT / "unrelated-0123456789ab" / "Lunch menu.md"
+        k.dump(silent, "# Lunch\n\n" + "Soup on Fridays. " * 2 + "\n")
+        requests = []
+
+        def reply(name, executable, request):
+            sources = json.loads(request.split("Sources (JSON):\n", 1)[1])
+            requests.append([doc["text"].splitlines()[0] for doc in sources])
+            return REPLY if "Missing counts" in sources[0]["text"] else json.dumps({"pages": []})
+
+        sizes = sorted(len(f.read_bytes()) for f in (self.source, second, silent))
+        self.assertGreater(sizes[0] + sizes[1], sizes[2])  # one source per batch
+        with patch.object(drafting, "invoke", side_effect=reply), patch.object(drafting, "LIMIT", sizes[2]):
+            result = drafting.draft_all(self.root)
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(sorted(sum(requests, [])), ["# Dispatch guide", "# Lunch", "# Second guide"])
+        self.assertEqual(result["pages"], ["Count reconciliation", "Count reconciliation"])
+        self.assertEqual(result["cited"], 2)
+        self.assertEqual(result["remaining"], 1)
+        self.assertFalse([n for n in result["notices"] if "next batch" in n])
+        self.assertTrue(work.review(self.root)["review"])
+
+    def test_ingest_drafts_right_away_and_never_publishes(self):
+        docs = self.home / "docs"
+        docs.mkdir()
+        (docs / "Dispatch.md").write_text("# Dispatch\n\nMissing counts are not zero.\n")
+        shutil.rmtree(self.root / work.INPUT)
+        before = k.git(self.root, "rev-parse", "HEAD")
+        p = subprocess.run(
+            [sys.executable, "-B", k.CODE / "cli.py", "ingest", docs, "--json"],
+            cwd=self.home, env=self.env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
+        result = json.loads(p.stdout)
+        self.assertEqual(result["agent"], "cortex")
+        self.assertEqual(result["draft"]["pages"], ["Count reconciliation"])
+        self.assertTrue(work.review(self.root)["review"])
+        self.assertEqual(before, k.git(self.root, "rev-parse", "HEAD"))
+        self.assertFalse(k.git(self.root, "status", "--porcelain"))
+
+    def test_prompt_lets_the_model_decide(self):
+        self.assertIn("Do the editorial work yourself", drafting.INSTRUCTIONS)
+        self.assertIn("Do not ask the reader to confirm", drafting.INSTRUCTIONS)
 
     def test_pdf_locator(self):
         self.assertEqual(

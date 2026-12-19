@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
                         or body["agent"] not in ("cortex", "codex") or not isinstance(body["stamp"], str)):
                     return self.send({"error": "Choose an available agent."}, 400)
                 try:
-                    result = drafting.draft(knowledge.ROOT, body["agent"], expected=body["stamp"],
+                    result = drafting.draft_all(knowledge.ROOT, body["agent"], expected=body["stamp"],
                                             guard=check_selection)
                 except drafting.Unavailable as exc:
                     return self.send({"error": str(exc), "unavailable": True}, 400)
