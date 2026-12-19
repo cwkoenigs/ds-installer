@@ -1,13 +1,45 @@
 # DS and Team Knowledge for Mac
 
-This repository distributes two commands: **`ck`** creates and opens projects,
-and **`tk`** manages team knowledge. Your wiki and project repositories are
-separate from this installer.
+This is the **source and the installer** for `ck` (projects) and `tk` (team
+knowledge). You can edit, test and build both from this repository. You do
+not need another Git checkout, a Canon account or a copy of a personal wiki.
 
-**Saw `canon-lib` during setup?** It's the terminal UI library used by `ck`.
-It comes with the installer. You don't need to clone Canon, sign in to its
-repository, or update the library separately.
-[What ships and who maintains it](#how-canon-lib-is-maintained).
+## Start developing
+
+Already cloned the tools? From inside the tools checkout, run:
+
+```sh
+git pull --ff-only && ./dev
+```
+
+Starting fresh? From your code folder:
+
+```sh
+git clone https://github.com/cwkoenigs/ds-installer.git ds-setup &&
+cd ds-setup && ./dev
+```
+
+If your team has taken ownership, use its GitLab tools URL instead. You need
+Git and uv; uv provisions Python 3.12 and the locked packages. The first run
+needs package downloads or a warm cache. No private GitHub access is needed.
+
+Look for **ML scaffold preview passed**. Open the checkout in your editor.
+Try `./dev ck` for the project menu or `./dev tk open` for a local empty wiki.
+Edits run directly from source. No installer rebuild is needed to try them.
+Development uses an ignored `.dev/` area with a separate wiki, projects and
+simulated deployment tools. It does not replace the installed `ck` or `tk`.
+Use synthetic data here. Agent calls and explicitly requested remote operations
+are still real.
+
+- [Where to edit, test and build](#develop-and-release-the-tools)
+- [Install for everyday use](#first-install-from-public-github)
+- [Use your existing wiki](#already-have-the-wiki-folder)
+- [Move the tools to GitLab](#move-the-tools-to-your-company-gitlab-once-on-the-work-mac)
+
+**Keep your company wiki separate.** This tools repository contains the
+empty wiki starter and code, not your team's documents or review history.
+Do not push company changes to a public origin. Before making work changes,
+verify `git remote -v` points to the intended private GitLab project.
 
 ## Already have the wiki folder?
 
@@ -97,8 +129,8 @@ still exist. Set your name and email in that project and follow the commit hint.
 
 ## Move the tools to your company GitLab (once, on the work Mac)
 
-Keep two separate private repositories: **ds-tools** distributes the installer
-and packaged software. **team-knowledge** holds your reviewed wiki. Never put
+Keep two separate private repositories: **ds-tools** holds the editable code,
+tests, build scripts and packaged installer. **team-knowledge** holds your reviewed wiki. Never put
 work documents, projects, credentials or wiki data in the tools checkout.
 
 1. In GitLab, create a **blank private project** such as `ds-tools`, without
@@ -126,10 +158,10 @@ The command pushes only the installer’s `main` history, verifies the exact
 commit on GitLab and replaces this clone’s GitHub fetch and push URL. It
 doesn't delete history, force-push, delete the GitHub project or change other
 clones. It switches the active Mac installation in place, or installs in
-the caller's folder if none exists. Only the installer and its bundled
-release are transferred, not separate upstream development repositories.
-Your team can distribute that release immediately. To build its own replacements,
-it also needs [the source and build process](#how-canon-lib-is-maintained).
+the caller's folder if none exists. The transfer includes this repository's
+source, shared UI, tests and release builder. After handoff, maintain
+[the source and future releases](#develop-and-release-the-tools) in GitLab.
+The tool does not move your wiki, its CI settings or independent projects.
 The tool cannot confirm GitLab visibility for you.
 
 **Interrupted?** Rerun `sh ds-tools/install.sh --gitlab` with the same URL.
@@ -362,91 +394,108 @@ Your teammates only need `tk connect`, not `tk init`.
   projects or Git history. Use `tk connect` to join an existing hosted wiki.
   Updating a workstation does not upgrade the team's hosted code.
 
-## How canon-lib is maintained
+## Develop and release the tools
 
-### What gets installed and why
+### Where to edit
 
-The Mac installer puts a prebuilt Python package (a wheel) in the release's
-isolated Python 3.12 environment under `ds-work`. It does not install Canon
-globally, add it to your projects, or connect your wiki to a Canon service.
-
-| Component | What it uses |
+| Change | Source |
 | --- | --- |
-| `ck` (the DS project CLI) | `canon_lib.ui_style` for terminal colors, labels and status messages; `canon_lib.widgets` for interactive form fields. Reusing these keeps the project UI consistent. |
-| `tk` (Team Knowledge) | Its own terminal helpers and Zensical for the website. It does not import `canon_lib` directly. |
-| Team standards | Reviewed content in the wiki repository. Installing a library version does not approve or change policy. |
+| Project commands and interactive menu | [src/ds](src/ds/), starting with [cli.py](src/ds/cli.py) and [shell.py](src/ds/shell.py) |
+| Project scaffolds | [DS templates](src/ds/data/templates/); [wiki-specific templates](src/tk/templates/) |
+| Wiki commands, adoption and imports | [src/tk](src/tk/), starting with [cli.py](src/tk/cli.py) |
+| Drafting, citations and Zensical | [drafting.py](src/tk/drafting.py), [work.py](src/tk/work.py) and [web](src/tk/web/) |
+| Terminal presentation | [Local shared UI](src/canon_lib/) and [TK terminal helpers](src/tk/terminal_ui.py) |
+| Installation, updates and GitLab handoff | [install.py](install.py), [update.py](update.py) and [handoff.py](handoff.py) |
+| Mac packaging and source checks | [scripts](scripts/), [mac](mac/) and [tests](tests/) |
 
-The bundle includes the **library package**, not just the two modules DS
-imports. It does **not** include the Canon handbook or the Canon repository.
-Seeing `canon-lib` in the install log means uv is installing the bundled wheel,
-not fetching a private Canon checkout. Python and other packages may still
-need initial downloads.
-
-### Check exactly what shipped
-
-The current bundle includes **`canon-lib` 0.2.0** (tag `canon-lib-v0.2.0`,
-commit `f4113e7`). The archive is the source of truth for each release.
-From the **installer checkout**, verify its checksum, list the three source
-revisions and print the bundled wheel's version and hash:
+For example, edit the welcome text in the wiki code and run `./dev tk open`
+again. To inspect the project CLI without contacting Snowflake, run
+`./dev ck --json doctor`. For a scaffold preview run:
 
 ```sh
-shasum -a 256 -c Team-Knowledge-Mac.zip.sha256
-unzip -p Team-Knowledge-Mac.zip Team-Knowledge-Mac/REVISIONS.txt
-unzip -p Team-Knowledge-Mac.zip Team-Knowledge-Mac/runtime/requirements.txt | grep '^\./canon_lib-'
+./dev ck create demand-demo --type ml --dry-run --no-install --no-git
 ```
 
-To compare with the **active installation**, run these from the workspace
-shown by `tk where`:
+The developer wrapper uses this checkout's Python code, not a workstation
+installation. It creates a development wiki once under `.dev/wiki`. Changes
+to starter *data* apply to newly initialized wikis, not existing ones. If
+you need a clean seed, stop the preview and move the development wiki to a
+safe location first. Never put real team knowledge into the source tree.
+
+### How canon-lib is maintained
+
+Earlier releases installed a separate `canon-lib` wheel. This repository
+keeps just the two UI modules that `ck` uses: [ui_style.py](src/canon_lib/ui_style.py)
+for colors, labels and status messages, and [widgets.py](src/canon_lib/widgets.py)
+for form fields. The Python import name remains `canon_lib`, but both modules
+are built into the DS wheel. Maintain them here. They do not update separately,
+contact Canon or supply team policy. TK has its own terminal helpers and uses
+Zensical for the website.
+
+This source tree starts from the executable Python source and starter content
+already distributed in the Mac bundle. It includes the wiki and installer
+tests plus local CLI and scaffold tests. It is not a mirror of older private
+repositories, their full historical test suites or their Git histories.
+
+### Test your change
+
+Run from the tools repository:
 
 ```sh
-cat ds-work/current/Team-Knowledge-Mac/REVISIONS.txt
-ds-work/current/Team-Knowledge-Mac/runtime/.venv/bin/python -I -c 'from importlib.metadata import version; print(version("canon-lib"))'
+./dev refresh
+./dev test
 ```
 
-### Who updates it
+`refresh` rebuilds the command map and the portable Python starter files used
+by TK. Review those changes with the underlying source. The deploy-only ML
+service is not part of the portable starter. If you change dependencies,
+edit [pyproject.toml](pyproject.toml), run `uv lock` and review [uv.lock](uv.lock).
+The full test run exercises the editable CLI, the installer and the Team
+Knowledge suite against disposable data. GitLab transport tests are simulated;
+they do not verify corporate access.
 
-A new Canon commit does **not** flow automatically to workstations. The
-release maintainer chooses when to ship it. An installer update can show
-`canon-lib` in the log even when its version has not changed. Teammates only need the
-[normal tools update](#update-or-repair). Don't run `pip install -U` in the
-managed environment: local changes are not a team release and may be replaced
-on repair.
+### Build a release
 
-1. **Canon maintainer:** change the source blocks, not the generated modules
-   under `lib/src/canon_lib`. Regenerate with `python3 scripts/build_lib.py`,
-   run `python3 scripts/build_lib.py --check` and the library tests, then
-   bump the version in `lib/pyproject.toml`, commit and tag the reviewed release.
-2. **DS maintainer:** update the `canon-lib[tui]` Git reference in DS's
-   `pyproject.toml`, run `uv lock`, review the resolved commit in `uv.lock`,
-   test `ck` and commit both files. The Mac builder uses the exact locked
-   commit's `lib/` tree, not the tip of the Canon branch.
-3. **Release maintainer:** build from clean, reviewed DS and Team Knowledge
-   source checkouts. Use an empty Team Knowledge starter, never a populated
-   company wiki. The Canon checkout must contain the locked commit.
-
-   From the **DS source root**, with the other two source checkouts beside
-   it under the example names below:
+1. Commit the reviewed source, dependency lock and generated files on your
+   working branch. The builder refuses uncommitted source changes.
+2. Create a local release and verify the archive:
 
    ```sh
-   out=$(mktemp -d) &&
-   uv run --locked python scripts/build_work_mac.py \
-     --kit ../team-knowledge --canon ../canon \
-     --output "$out/Team-Knowledge-Mac.zip" &&
-   (cd "$out" && shasum -a 256 Team-Knowledge-Mac.zip > Team-Knowledge-Mac.zip.sha256 &&
-     shasum -a 256 -c Team-Knowledge-Mac.zip.sha256)
+   ./dev build &&
+   (cd dist && shasum -a 256 -c Team-Knowledge-Mac.zip.sha256 &&
+     unzip -p Team-Knowledge-Mac.zip Team-Knowledge-Mac/REVISIONS.txt)
    ```
 
-4. **Tools repository maintainer:** review the archive and checksum in
-   `$out`. Check the source revisions and confirm there is no team data.
-   Test a clean install and an upgrade with a disposable wiki. Submit the ZIP
-   and matching checksum together for review in the tools repository. Update
-   the version note above when the pin changes. After merge to `main`,
-   `tk update` or `ck update` installs the reviewed release.
+   The builder packages committed source and a clean wiki starter, not
+   your development wiki or the active installation. It does not push,
+   publish or change a user's installed commands.
+3. Review the contents, including the bundled templates. To distribute the
+   tested version, replace **both** release files in the checkout:
 
-**What the GitLab handoff does not transfer:** this repository contains the
-installer and a built release, not the full DS, Team Knowledge and Canon development
-repositories. Moving it to GitLab gives your team control of distribution,
-not an automatic feed of upstream fixes. For independent builds, retain
-access to those sources or mirror them internally, including the pinned
-Canon revision and tags. If the Canon host changes, update DS's Git dependency
-URL and lockfile before rebuilding. The build script lives in DS, not here.
+   ```sh
+   cp dist/Team-Knowledge-Mac.zip dist/Team-Knowledge-Mac.zip.sha256 .
+   shasum -a 256 -c Team-Knowledge-Mac.zip.sha256
+   ```
+
+4. Test the candidate with a separate workspace before merging. From the
+   tools checkout, this checks the new release without switching your PATH
+   or editing agent profiles:
+
+   ```sh
+   tools="$PWD"
+   trial=$(mktemp -d) &&
+   (cd "$trial" && sh "$tools/install.sh" --local &&
+     ./ds-work/bin/ck doctor && ./ds-work/bin/tk status)
+   ```
+
+5. Commit the ZIP and checksum together. Review the source and release
+   commits in the same merge request. After merge to the tools repository's
+   `main`, teammates can run `tk update` or `ck update`. Merging source alone
+   does not change the packaged application. No external build repository
+   or personal GitHub synchronization is required.
+
+Compare the installed source revision with the release record by running
+`cat ds-work/current/Team-Knowledge-Mac/REVISIONS.txt` from the workspace
+printed by `tk where`. A release records the source it was built from,
+not the later commit containing the ZIP. For a bad update see
+[Roll back a release](#roll-back-a-release).
