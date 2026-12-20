@@ -47,6 +47,63 @@ work-draft/, check them, and show me the local preview.
 Stop for human review. Do not stage, commit, publish, or change source files."""
 
 
+RECEIPT = ".tk-source.json"
+DECISION_RECORD = re.compile(r"(?i)(?:^|/)(?:adrs?|decisions?)/|(?:^|/)(?:adr[-_]?)?\d{3,4}[-_][^/]+$")
+
+
+def projects(root, sources):
+    """Each ingested repository is a project: its README is the home page, its docs are the evidence."""
+    found = {}
+    for ident, name in sources.items():
+        folder, _, rel = name.partition("/")
+        if not rel:
+            continue
+        if folder not in found:
+            try:
+                receipt = json.loads((root / INPUT / folder / RECEIPT).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                receipt = {}
+            found[folder] = (
+                {
+                    "name": re.sub(r"-[0-9a-f]{12}$", "", folder),
+                    "revision": str(receipt.get("revision", ""))[:12],
+                    "branch": str(receipt.get("branch", "")),
+                    "readme": None,
+                    "title": re.sub(r"-[0-9a-f]{12}$", "", folder),
+                    "docs": [],
+                }
+                if isinstance(receipt, dict) and receipt.get("kind") == "repository"
+                else None
+            )
+        row = found[folder]
+        if row is None:
+            continue
+        path = root / INPUT / name
+        if rel == "README.md":
+            row["readme"] = ident
+            row["title"] = heading(path) or row["name"]
+        else:
+            row["docs"].append((ident, rel, bool(DECISION_RECORD.search(rel)), heading(path) or rel))
+    return {folder: row for folder, row in found.items() if row}
+
+
+def heading(path):
+    """A document's own title: its first Markdown heading, if it has one near the top."""
+    try:
+        with path.open(encoding="utf-8-sig", errors="replace") as f:
+            for _, line in zip(range(20), f):
+                if line.startswith("# ") and line[2:].strip():
+                    return re.sub(r"^(?:ADR[\s-]*)?\d+[.:]?\s+", "", line[2:].strip())[:120]
+    except OSError:
+        pass
+    return None
+
+
+def homes(projects):
+    """READMEs are shown whole as project homes, so they need no drafted page to count as covered."""
+    return {row["readme"] for row in projects.values() if row["readme"]}
+
+
 def prepare(root):
     for name in (INPUT, DRAFT, ".sites"):
         folder = root / name
@@ -145,13 +202,15 @@ def review(root):
         except (UnicodeError, ValueError) as e:
             issues.append(f"{f.name}: {e}")
     used = {key for row in pages.values() for key in row["ids"]}
+    found = projects(root, sources)
     token = hashlib.sha256(json.dumps([sorted(sources), pages], sort_keys=True).encode()).hexdigest()[:16]
     return {
         "pages": pages,
         "sources": sources,
         "skipped": skipped,
         "issues": issues,
-        "uncited": sorted(sources.keys() - used),
+        "uncited": sorted(sources.keys() - used - homes(found)),
+        "projects": found,
         "review": token if pages and not issues else None,
     }
 
@@ -186,6 +245,42 @@ def source_name(name):
     if sep and re.fullmatch(r".+-[0-9a-f]{12}", first):
         return first[:-13] + "/" + rest if "/" in rest or rest == "README.md" else rest
     return name
+
+
+def project_home(root, project, sources, pages, mine):
+    """The project's own README is the home page; its documents and drafted pages follow."""
+    origin = " at ".join(display(x) for x in (project["branch"], project["revision"]) if x)
+    lines = [
+        f"# {display(project['title'])}",
+        f"**Project home** · repository {display(project['name'])}"
+        f"{' · ' + origin if origin else ''} · [Back to overview](../index.md)",
+    ]
+    if project["readme"]:
+        readme = (root / INPUT / sources[project["readme"]]).read_text(encoding="utf-8-sig", errors="replace")
+        readme = re.sub(r"\A\s*# [^\n]*\n", "", readme)
+        readme = re.sub(r"(?m)^#(?=#{0,4} )", "##", readme)
+        lines.append(safe_text(readme) or "The README is empty.")
+        lines.append(f"[README.md](../sources.md#{project['readme'].lower()})")
+    else:
+        lines.append("This repository has no README.md. Its documents are listed below.")
+    linked = set()
+    for section, records in (("Decision records", True), ("Documents", False)):
+        rows = []
+        for ident, rel, record, title in project["docs"]:
+            if record != records:
+                continue
+            drafted = [x for x in mine if ident in pages[x]["ids"]]
+            linked.update(drafted)
+            rows.append(
+                f"- [{display(title)}](../sources.md#{ident.lower()}) · {display(rel)} → "
+                + (" · ".join(f"[{pages[x]['title']}](../draft/{x}.md)" for x in drafted) or "not yet drafted")
+            )
+        if rows:
+            lines += ["## " + section, "\n".join(rows)]
+    rest = [f"- [{pages[x]['title']}](../draft/{x}.md)" for x in mine if x not in linked]
+    if rest:
+        lines += ["## Other drafted pages", "\n".join(rest)]
+    return "\n\n".join(lines) + "\n"
 
 
 def build(root, output, revision):
@@ -231,29 +326,50 @@ def build(root, output, revision):
         (docs / "static").mkdir(parents=True)
         for asset in ("style.css", "draft.js"):
             shutil.copyfile(k.CODE / "web" / asset, docs / "static" / asset)
-        for kind, label in KINDS.items():
-            group = []
-            for key, row in pages.items():
-                if row["kind"] != kind:
-                    continue
-                path = f"draft/{key}.md"
-                group.append({row["title"]: path})
-                text = safe_text(row["body"])
-                for match in CITE.finditer(row["body"]):
-                    ident, doc, loc = match.groups()
-                    text = text.replace(
-                        safe_text(match[0]), f"[{display(doc)}, {display(loc)}](../sources.md#{ident.lower()})"
-                    )
-                k.dump(
-                    docs / path,
-                    f"# {row['title']}\n\n**Draft · {kind}** · [Back to overview](../index.md)\n\n{text}\n",
+        found = data["projects"]
+        # A drafted page belongs to a project when every claim cites that project's documents.
+        owner = {}
+        for key, row in pages.items():
+            folders = {sources[i].partition("/")[0] for i in row["ids"]}
+            if len(folders) == 1 and next(iter(folders)) in found:
+                owner[key] = next(iter(folders))
+        for key, row in pages.items():
+            text = safe_text(row["body"])
+            for match in CITE.finditer(row["body"]):
+                ident, doc, loc = match.groups()
+                text = text.replace(
+                    safe_text(match[0]), f"[{display(doc)}, {display(loc)}](../sources.md#{ident.lower()})"
                 )
-            if group:
-                nav.append({label: group})
-                intro += [
-                    "## " + label,
-                    "\n".join(f"- [{title}]({path})" for item in group for title, path in item.items()),
-                ]
+            back = (
+                f"[{display(found[owner[key]]['title'])} home](../project/{owner[key]}.md)"
+                if key in owner
+                else "[Back to overview](../index.md)"
+            )
+            k.dump(docs / f"draft/{key}.md", f"# {row['title']}\n\n**Draft · {row['kind']}** · {back}\n\n{text}\n")
+        group, listing = [], []
+        for folder, project in sorted(found.items(), key=lambda item: item[1]["title"].lower()):
+            home = f"project/{folder}.md"
+            mine = [key for key in pages if owner.get(key) == folder]
+            k.dump(docs / home, project_home(root, project, sources, pages, mine))
+            group.append({project["title"]: [{"Home": home}, *({pages[x]["title"]: f"draft/{x}.md"} for x in mine)]})
+            records = sum(1 for doc in project["docs"] if doc[2])
+            others = len(project["docs"]) - records
+            parts = ["README"] if project["readme"] else []
+            parts += [f"{n} {word}{'s' if n != 1 else ''}" for n, word in
+                      ((records, "decision record"), (others, "other document"), (len(mine), "drafted page")) if n]
+            listing.append(f"- [{display(project['title'])}]({home}) · " + " · ".join(parts))
+        for kind, label in KINDS.items():
+            loose = [{row["title"]: f"draft/{key}.md"} for key, row in pages.items() if row["kind"] == kind and key not in owner]
+            if kind == "project":
+                group += loose
+                listing += [f"- [{title}]({path})" for item in loose for title, path in item.items()]
+                loose = group
+                lines = listing
+            else:
+                lines = [f"- [{title}]({path})" for item in loose for title, path in item.items()]
+            if loose:
+                nav.append({label: loose})
+                intro += ["## " + label, "\n".join(lines)]
         nav.append({"Check sources": "sources.md"})
         if data["review"]:
             intro += [

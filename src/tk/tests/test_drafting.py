@@ -149,6 +149,38 @@ print("Here are the pages:\\n```json\\n" + {REPLY!r} + "\\n```")
             with self.assertRaisesRegex(ValueError, "TK_DRAFT_AGENT"):
                 drafting.agents()
 
+    def test_a_repository_readme_is_its_home_and_adrs_are_sent_as_decisions(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        k.dump(repo / "README.md", "# Member churn model\n\nScores members monthly.\n\n# Owners\n\nRetention.\n")
+        k.dump(repo / "docs/adr/0001-use-boosting.md", "# 1. Use gradient boosting\n\nStatus: Accepted\n")
+        k.dump(repo / "docs/runbook.md", "# Weekly run\n\nRefresh on Wednesday.\n")
+        k.dump(repo / work.RECEIPT, {"kind": "repository", "revision": "a" * 40, "branch": "main"})
+        snapshot = work.review(self.root)
+        project = snapshot["projects"]["churn-model-0123456789ab"]
+        self.assertEqual(project["title"], "Member churn model")
+        self.assertNotIn(project["readme"], snapshot["uncited"])
+        self.assertEqual(
+            [(rel, record, title) for _, rel, record, title in project["docs"]],
+            [("docs/adr/0001-use-boosting.md", True, "Use gradient boosting"), ("docs/runbook.md", False, "Weekly run")],
+        )
+        docs, keys, _ = drafting.evidence(self.root, snapshot)
+        roles = {doc["document"]: doc["role"] for doc in docs}
+        self.assertTrue(roles["churn-model/README.md"].startswith("project README"))
+        self.assertEqual(roles["churn-model/docs/adr/0001-use-boosting.md"], "decision record")
+        self.assertEqual(roles["Dispatch guide.md"], "document")
+        self.assertEqual(keys.count(project["readme"]), 1)
+        # Once the README went out with its project's documents, a later batch does not resend it.
+        with self.assertRaises(drafting.Exhausted):
+            drafting.evidence(self.root, snapshot, skip=set(keys))
+        home = work.project_home(self.root, project, snapshot["sources"], {}, [])
+        self.assertTrue(home.startswith("# Member churn model\n"))
+        self.assertIn("Scores members monthly.", home)
+        self.assertIn("## Owners", home)
+        self.assertIn("## Decision records", home)
+        self.assertIn("Use gradient boosting", home)
+        self.assertIn("not yet drafted", home)
+        self.assertIn("main at aaaaaaaaaaaa", home)
+
     def test_bad_claims_and_changed_sources_leave_no_partial_pages(self):
         for bad in (
             dict(source=99),

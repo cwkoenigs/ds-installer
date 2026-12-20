@@ -14,7 +14,9 @@ Work from the kit root. Use only the documents I deliberately placed in `work-do
 
 Write only Markdown files in `work-draft/`, one per useful subject. Use a stable short lowercase filename such as `project-weekly-demand.md`. Keep related facts together across sources. Update existing pages instead of creating duplicates; preserve human edits, flag conflicts and do not delete pages. Never copy the original documents into the draft.
 
-- **project**: one overview per identifiable project, even if it has no reusable lesson. Explain its purpose, users, owner, inputs, outputs, dependencies, operational status and how it is run or checked, where documented. Identify important unknowns.
+A repository's `README.md` is already shown whole as that project's home page in the preview. Read it for context but do not restate it. The thinking lives in the other documents: read each decision record (ADR, under `docs/adr/` or `docs/decisions/`) closely and write a decision page for each decision.
+
+- **project**: one overview per identifiable project, even if it has no reusable lesson. For a repository with a README, add only what the README lacks. Explain its purpose, users, owner, inputs, outputs, dependencies, operational status and how it is run or checked, where documented. Identify important unknowns.
 - **decision**: what was decided, when, by whom, alternatives and trade-offs, and whether it was later replaced.
 - **practice**: what to do, when it applies, exceptions and how to verify it. Identify which projects support it. State the source's approval status only if explicit. Do not turn it into an enforced rule.
 - **question**: disputed or missing information, evidence for each side, why it matters, and who can settle it if known.

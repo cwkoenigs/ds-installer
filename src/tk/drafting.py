@@ -32,6 +32,11 @@ or verify details, and do not write a page or claim only to flag a missing detai
 separate attributed claims when sources disagree. Use kind question only for a real conflict
 between sources that changes how the work is done, at most one page per conflict.
 Cover each useful source.
+Each source names its document and role. A project README is already shown whole as that
+project's home page: read it to understand the project, but do not restate it, and write a
+project page only for facts the README lacks. The thinking lives in the other documents. Read
+each decision record (ADR) closely and write one decision page per decision: what was chosen,
+its status, the reasons and the consequences. Turn rules the documents set into practice pages.
 Every claim needs one source number and a short verbatim quote (4-12 consecutive words
 from its text) so the application can locate the evidence. The quote is for verification
 only. Use a descriptive label, not a file path or ID. Omit credentials and personal details.
@@ -177,12 +182,30 @@ def invoke(name, executable, request):
         return output.read_text(encoding="utf-8").strip()
 
 
+def role(name, projects):
+    folder, _, rel = name.partition("/")
+    if folder not in projects:
+        return "document"
+    if rel == "README.md":
+        return "project README, shown whole as the project home page"
+    return "decision record" if work.DECISION_RECORD.search(rel) else "project document"
+
+
 def evidence(root, snapshot, skip=frozenset()):
     documents, keys, notes = [], [], []
     remaining = LIMIT
+    projects = snapshot.get("projects", {})
+    chosen = []
     for ident, name in snapshot["sources"].items():
         if ident not in snapshot["uncited"] or ident in skip:
             continue
+        # Send a project's README with its new documents, as context for the decisions they record.
+        readme = projects.get(name.partition("/")[0], {}).get("readme")
+        if readme and readme not in chosen and readme not in skip:
+            chosen.append(readme)
+        chosen.append(ident)
+    for ident in chosen:
+        name = snapshot["sources"][ident]
         path = root / work.INPUT / name
         if path.stat().st_size > repo_input.MAX_TOTAL:
             raise ValueError("An input exceeds 16 MiB. Split it before drafting.")
@@ -206,7 +229,14 @@ def evidence(root, snapshot, skip=frozenset()):
             continue
         remaining -= size
         keys.append(ident)
-        documents.append({"source": len(keys), "text": text})
+        documents.append(
+            {
+                "source": len(keys),
+                "document": work.source_name(name),
+                "role": role(name, projects),
+                "text": text,
+            }
+        )
     if not keys:
         raise Exhausted(notes[0] if notes else "No new readable sources. Run tk ingest first.")
     return documents, keys, notes
@@ -336,7 +366,7 @@ def draft(root, agent=None, *, expected=None, guard=lambda: None, skip=frozenset
             "agent": name,
             "pages": [p["title"] for p in ready.values()],
             "cited": len(cited),
-            "remaining": len(snapshot["uncited"]) - len(cited),
+            "remaining": len(set(snapshot["uncited"]) - cited),
             "notices": notes,
             "sent": keys,
             "published": False,
