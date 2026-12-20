@@ -187,8 +187,8 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    tk ingest https://gitlab.example.com/group/project.git --dry-run
    ```
 
-   That one command saves the inputs and, if Cortex Code or Codex is
-   installed, has the model write cited draft pages for **all** of them right
+   That one command saves the inputs and, if Cortex Code, Codex or
+   Claude Code is installed, has the model write cited draft pages for **all** of them right
    away, batch after batch. You don't approve each document or each batch.
    Use `--dry-run` to list what would be read without saving or sending
    anything, or `--no-draft` to save the inputs only.
@@ -204,9 +204,10 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    a manually edited copy.
 2. Run **`tk preview`** to read the draft. Open a generated page and follow
    its citations back to the named document and line or page. Cortex Code
-   uses Sonnet 5.5 (`claude-sonnet-5-5`); Codex is used if Cortex isn't
-   installed. **Draft with Cortex** or **Draft with Codex** in the preview
-   drafts any sources added since.
+   uses Sonnet 5.5 (`claude-sonnet-5-5`); Codex, then Claude Code, is used
+   if Cortex isn't installed. **Draft with…** in the preview drafts any
+   sources added since. The overview lists every ingested project under
+   **Projects**, with conflicts between sources under **Open questions**.
 3. When the draft reads well, a maintainer in a current wiki checkout can
    run `tk preview --check` and use the printed `tk preview --stage` command.
    Review the branch before sharing it through your normal Git review. This
@@ -225,10 +226,13 @@ your existing drafts. A new page whose title matches an existing draft gets
 a numbered file instead.
 
 **Later batches:** `tk draft` drafts every source added since the last run.
-Use `tk draft --agent codex` to choose Codex explicitly. Cortex requires
-batch access through your Snowflake account. After a Cortex error, switching
-to Codex requires a new click or command; TK never resends text silently.
-If neither CLI is installed, `tk preview --prompt` is still available.
+Use `tk draft --agent codex` or `--agent claude` to choose a CLI for one run.
+To make that the standing choice, so `tk ingest` drafts with it too, set
+`export TK_DRAFT_AGENT=codex` (or `claude`, or `cortex`) in your shell profile.
+Cortex requires batch access through your Snowflake account. After a Cortex
+error, switching to another CLI requires a new click, command or setting; TK
+never resends text silently. Claude Code runs in print mode with no tools,
+MCP servers, settings or saved session. If no CLI is installed, `tk preview --prompt` is still available.
 
 The built-in reader handles UTF-8 Markdown, text, reStructuredText, CSV,
 TSV and selectable text in Mac PDFs. Export scans and other formats to

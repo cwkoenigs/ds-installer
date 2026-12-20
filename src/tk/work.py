@@ -195,7 +195,7 @@ def build(root, output, revision):
     pending = len(data["uncited"])
     action = (
         f'<div id="draft-action" data-stamp="{revision}" data-count="{pending}">'
-        'Checking for Cortex Code and Codex…</div>'
+        'Checking for Cortex Code, Codex and Claude Code…</div>'
     )
     intro = [
         "# Draft wiki",

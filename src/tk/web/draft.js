@@ -13,7 +13,7 @@
     const { token, agents } = await res.json();
     panel.replaceChildren();
     if (!agents.length) {
-      panel.textContent = 'No drafting CLI found. Install and sign in to Cortex Code or Codex, then restart tk preview. For another approved agent, run tk preview --prompt.';
+      panel.textContent = 'No drafting CLI found. Install and sign in to Cortex Code, Codex or Claude Code, then restart tk preview. For another approved agent, run tk preview --prompt.';
       return;
     }
     const controls = create('div', '');
@@ -27,7 +27,7 @@
     message.setAttribute('role', 'status');
     const count = Number(panel.dataset.count);
     function describe() {
-      const provider = select.value === 'cortex' ? 'Cortex' : 'Codex';
+      const provider = { cortex: 'Cortex', codex: 'Codex', claude: 'Claude Code' }[select.value] || select.value;
       button.textContent = 'Draft with ' + provider;
       detail.textContent = 'Send readable text from ' + count + (count === 1 ? ' new source' : ' new sources') +
         ' to ' + provider + ' for a cited draft. Use only an approved account. Existing pages won’t change.';
@@ -53,8 +53,9 @@
         });
         const data = await response.json();
         if (!response.ok) {
-          if (agent === 'cortex' && data.unavailable && agents.some(a => a.name === 'codex')) {
-            select.value = 'codex';
+          const other = agents.find(a => a.name !== 'cortex');
+          if (agent === 'cortex' && data.unavailable && other) {
+            select.value = other.name;
             describe();
           }
           message.textContent = data.error || 'Refresh the preview and try again.';

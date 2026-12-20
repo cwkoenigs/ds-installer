@@ -62,6 +62,16 @@ if (folder / "blocked").exists():
 pathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text({REPLY!r})
 """)
             path.chmod(0o700)
+        claude = self.bin / "claude"
+        claude.write_text(f"""#!{sys.executable}
+import os, json, sys, pathlib
+folder = pathlib.Path(os.environ["HOME"])
+assert sys.argv[1] == "-p"
+assert "Missing counts" in sys.stdin.read()
+(folder / "claude.args").write_text(json.dumps(sys.argv))
+print("Here are the pages:\\n```json\\n" + {REPLY!r} + "\\n```")
+""")
+        claude.chmod(0o700)
         self.env = dict(
             PATH=str(self.bin) + os.pathsep + os.environ["PATH"],
             HOME=str(self.home),
@@ -119,6 +129,25 @@ pathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text({REPLY!r})
         with patch.object(drafting, "agents", return_value={}):
             with self.assertRaisesRegex(ValueError, "Install"):
                 drafting.draft(self.root)
+
+    def test_claude_runs_without_tools_and_its_reply_is_verified(self):
+        result = self.run_cli("--agent", "claude")
+        self.assertEqual(result["agent"], "claude")
+        args = json.loads((self.home / "claude.args").read_text())
+        self.assertEqual(args[args.index("--tools") + 1], "")
+        self.assertIn("--strict-mcp-config", args)
+        self.assertIn("--no-session-persistence", args)
+        self.assertNotIn("--dangerously-skip-permissions", args)
+        self.assertIn("Dispatch guide, line 3", next(iter(work.review(self.root)["pages"].values()))["body"])
+
+    def test_preferred_agent_goes_first_and_a_typo_is_refused(self):
+        with patch.dict(os.environ, {"TK_DRAFT_AGENT": "claude"}):
+            self.assertEqual(next(iter(drafting.agents())), "claude")
+            self.assertEqual(drafting.draft(self.root)["agent"], "claude")
+        self.assertFalse((self.home / "cortex.args").exists())
+        with patch.dict(os.environ, {"TK_DRAFT_AGENT": "gpt"}):
+            with self.assertRaisesRegex(ValueError, "TK_DRAFT_AGENT"):
+                drafting.agents()
 
     def test_bad_claims_and_changed_sources_leave_no_partial_pages(self):
         for bad in (
@@ -250,7 +279,7 @@ pathlib.Path(sys.argv[sys.argv.index("-o")+1]).write_text({REPLY!r})
                     return r.read().decode()
 
             info = json.loads(get("session"))
-            self.assertEqual([a["name"] for a in info["agents"]], ["cortex", "codex"])
+            self.assertEqual([a["name"] for a in info["agents"]], ["cortex", "codex", "claude"])
             stamp = re.search(r'data-stamp="([a-f0-9]+)"', get(""))[1]
             self.assertNotIn("Agent prompt", get(""))
             self.assertFalse((self.home / "cortex.args").exists())

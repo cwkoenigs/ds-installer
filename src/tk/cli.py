@@ -60,7 +60,11 @@ def parser():
     p.add_argument("--dry-run", action="store_true", help="list eligible inputs without saving them")
     p.add_argument("--no-draft", action="store_true", help="save the inputs without drafting pages")
     p = command("draft", "send new source text to an installed CLI and save cited private drafts")
-    p.add_argument("--agent", choices=("cortex", "codex"), help="default: Cortex Code (Sonnet 5.5), then Codex if absent")
+    p.add_argument(
+        "--agent",
+        choices=("cortex", "codex", "claude"),
+        help="default: TK_DRAFT_AGENT if set, else Cortex Code (Sonnet 5.5), then Codex, then Claude Code",
+    )
     p = command("find", "search published knowledge, with evidence and authority labels")
     p.add_argument("words", nargs="+", metavar="query")
     p.add_argument("--limit", type=int, default=5, help="number of results (1-50)")
@@ -399,6 +403,7 @@ def intake(args, machine):
     agent = next(iter(drafting.agents()), None)
     if args.dry_run or args.no_draft or not agent or not work.review(ROOT)["uncited"]:
         data["agent"] = agent
+        data["no_draft"] = bool(args.no_draft) and bool(work.review(ROOT)["uncited"])
         return data
     # Ingesting is the go-ahead: the model drafts every new source now, without a click per batch.
     if not machine:
@@ -521,10 +526,12 @@ def render(action, data, guided=False, drafting=False):
             show("next", "Remove --dry-run to save the inputs and draft.")
         elif drafting:
             pass
+        elif data.get("agent") and data.get("no_draft"):
+            show("next", "Run tk draft to write cited pages.")
         elif data.get("agent"):
             show("next", "Nothing new to draft. Run tk preview to read the draft.")
         elif not data.get("agent"):
-            show("next", "Install and sign in to Cortex Code or Codex, then run tk draft.")
+            show("next", "Install and sign in to Cortex Code, Codex or Claude Code, then run tk draft.")
         else:
             show("next", "Run tk draft to write cited pages.")
     elif action == "check":

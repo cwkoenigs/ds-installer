@@ -53,17 +53,29 @@ NEXT_BATCH = "Run drafting again for the next batch."
 ROUNDS = 20
 
 
+LABELS = {"cortex": "Cortex Code · Sonnet 5.5", "codex": "Codex CLI", "claude": "Claude Code CLI"}
+NAMES = tuple(LABELS)
+# The person's own standing choice of drafter, so ingest never starts with a CLI they cannot use.
+PREFERENCE = "TK_DRAFT_AGENT"
+
+
 def label(name):
-    return "Cortex Code · Sonnet 5.5" if name == "cortex" else "Codex CLI"
+    return LABELS.get(name, name)
 
 
 def agents():
+    """Installed drafters, the preferred one (TK_DRAFT_AGENT) first, then the default order."""
     # Resolve installed binaries, not commands supplied by a browser or by a document.
     found = {}
-    for name in ("cortex", "codex"):
+    for name in NAMES:
         path = shutil.which(name)
         if path and Path(path).is_absolute():
             found[name] = path
+    preferred = os.environ.get(PREFERENCE, "").strip().lower()
+    if preferred and preferred not in NAMES:
+        raise ValueError(f"{PREFERENCE} must be one of: {', '.join(NAMES)}.")
+    if preferred in found:
+        found = {preferred: found[preferred], **found}
     return found
 
 
@@ -89,7 +101,7 @@ def invoke(name, executable, request):
                 "-o",
                 str(output),
             ]
-        else:
+        elif name == "codex":
             args = [
                 "exec",
                 "--ephemeral",
@@ -106,6 +118,22 @@ def invoke(name, executable, request):
                 str(output),
                 "-",
             ]
+        else:
+            # Claude Code in print mode with no tools, MCP servers, settings, skills or saved session.
+            args = [
+                "-p",
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--setting-sources",
+                "",
+                "--disable-slash-commands",
+                "--no-session-persistence",
+                "--model",
+                "sonnet",
+                "--output-format",
+                "text",
+            ]
         env = {k: v for k, v in os.environ.items() if not k.startswith(("TK_", "DS_", "GIT_"))}
         try:
             with subprocess.Popen(
@@ -114,11 +142,11 @@ def invoke(name, executable, request):
                 env=env,
                 start_new_session=True,
                 stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE if name == "claude" else subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
             ) as proc:
                 try:
-                    _, errors = proc.communicate(request.encode(), timeout=180)
+                    reply, errors = proc.communicate(request.encode(), timeout=180)
                 except BaseException:
                     if proc.poll() is None:
                         os.killpg(proc.pid, signal.SIGKILL)
@@ -137,7 +165,13 @@ def invoke(name, executable, request):
                 raise Unavailable(
                     "Cortex could not draft. Check sign-in and Sonnet 5.5 access in Cortex Code."
                 )
+            if name == "claude":
+                raise ValueError("Claude Code could not draft. Run claude once to sign in, then retry.")
             raise ValueError("Codex could not draft. Check CLI sign-in and model access, then retry.")
+        if name == "claude":
+            if not reply or len(reply) > 524288:
+                raise ValueError("The agent did not return a usable response. Try again.")
+            return reply.decode("utf-8", "replace").strip()
         if output.is_symlink() or not output.is_file() or output.stat().st_size > 524288:
             raise ValueError("The agent did not return a usable response. Try again.")
         return output.read_text(encoding="utf-8").strip()
@@ -196,7 +230,11 @@ def render(reply, docs, keys, snapshot, staging, taken=frozenset()):
     """No model-selected paths or raw Markdown. Validate the entire response before writing."""
     ready = {}
     try:
-        parsed = json.loads(reply.removeprefix("```json").removeprefix("```").removesuffix("```").strip())
+        body = reply.strip()
+        # Chat-style CLIs may wrap the object in a fence or a line of prose; keep only the object.
+        if not body.startswith("{"):
+            body = body[body.index("{") : body.rindex("}") + 1]
+        parsed = json.loads(body)
         rows = parsed["pages"]
         if not isinstance(rows, list) or not 0 < len(rows) <= 100:
             raise ValueError
@@ -244,7 +282,7 @@ def draft(root, agent=None, *, expected=None, guard=lambda: None, skip=frozenset
     name = agent or next(iter(choices), None)
     if name not in choices:
         raise ValueError(
-            "No matching CLI. Install and sign in to Cortex Code or Codex, then restart tk preview."
+            "No matching CLI. Install and sign in to Cortex Code, Codex or Claude Code, then restart tk preview."
         )
     work.prepare(root)
     fd = os.open(root / ".sites", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
