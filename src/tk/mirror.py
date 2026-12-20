@@ -95,6 +95,11 @@ def headings(raw, rel):
         return found
     lines = raw.replace("\r\n", "\n").split("\n")
     prose = outside_code(lines)
+    defined = set()
+    for flag, line in zip(prose, lines):
+        match = flag and DEFINITION.fullmatch(line)
+        if match:
+            defined.add(" ".join(match[1].lower().split()))
     for n, line in enumerate(lines, 1):
         if not prose[n - 1] or line.startswith(("    ", "\t")):
             continue
@@ -106,8 +111,17 @@ def headings(raw, rel):
                 text = line.strip()
         if text is not None:
             text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
-            # Underscores that mark emphasis are not part of the name; those inside a word are.
-            text = re.sub(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])", "", text)
+            # A reference link shows only its text: [Setup][guide] reads "Setup".
+            text = re.sub(
+                r"\[([^\]]+)\]\[([^\]]*)\]",
+                lambda m: m[1] if " ".join((m[2] or m[1]).lower().split()) in defined else m[0],
+                text,
+            )
+            # Underscores that mark emphasis are not part of the name. Those inside a word or
+            # inside a code span are.
+            parts = re.split(r"(`+[^`]*`+)", text)
+            parts[::2] = [re.sub(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])", "", part) for part in parts[::2]]
+            text = "".join(parts)
             name = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
             # As GitHub does: a repeated name takes the next number no earlier heading holds.
             unique = name

@@ -175,6 +175,10 @@ class Mirror(unittest.TestCase):
             "# Project\n\n[I](#installation) [S](#snake_case)\n\n## _Installation_\n\n## snake_case\n\n"
             "First line  \nSecond\\\nThird\n\n```sh\nnpm ci\n",
         )
+        self.assertEqual(
+            mirror.headings("## [Setup][guide]\n\n## The `__init__` method\n\n## [Odd][none]\n\n[guide]: docs/g.md\n", "a.md"),
+            {"setup": "#l1", "the-__init__-method": "#l3", "oddnone": "#l5"},
+        )
         mirror.write(self.root, self.docs)
         home = (self.docs / "project/churn-model/index.md").read_text()
         self.assertIn("[I](#l5)", home)
