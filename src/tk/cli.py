@@ -53,13 +53,14 @@ def parser():
     def command(name, help_text):
         return commands.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
 
-    p = command("ingest", "bring documents, a folder or a repository into private inputs and draft cited pages")
+    p = command("ingest", "bring a repository into the wiki as it is (README and docs), or save loose documents")
     p.add_argument(
         "source", nargs="*", metavar="SOURCE", help="documents, a folder of documents, a project folder, or HTTPS clone URL"
     )
     p.add_argument("--dry-run", action="store_true", help="list eligible inputs without saving them")
-    p.add_argument("--no-draft", action="store_true", help="save the inputs without drafting pages")
-    p = command("draft", "send new source text to an installed CLI and save cited private drafts")
+    p.add_argument("--draft", action="store_true", help="earlier workflow: also have a model draft cited pages")
+    p.add_argument("--no-draft", action="store_true", help=argparse.SUPPRESS)
+    p = command("draft", "earlier workflow: send new source text to an installed CLI and save cited private drafts")
     p.add_argument(
         "--agent",
         choices=("cortex", "codex", "claude"),
@@ -400,12 +401,13 @@ def intake(args, machine):
             "registered": False,
         }
     data["draft"] = None
-    agent = next(iter(drafting.agents()), None)
-    if args.dry_run or args.no_draft or not agent or not work.review(ROOT)["uncited"]:
+    # A repository is shown as it is in tk open. Drafting is the earlier workflow, only on request.
+    drafting_asked = args.draft and not args.no_draft
+    agent = next(iter(drafting.agents()), None) if drafting_asked else None
+    if args.dry_run or not drafting_asked or not agent or not work.review(ROOT)["uncited"]:
         data["agent"] = agent
-        data["no_draft"] = bool(args.no_draft) and bool(work.review(ROOT)["uncited"])
+        data["no_draft"] = not drafting_asked
         return data
-    # Ingesting is the go-ahead: the model drafts every new source now, without a click per batch.
     if not machine:
         render("ingest", data, drafting=True)
         show("drafting", f"{drafting.label(agent)} is writing cited pages. Nothing will be published.")
@@ -523,11 +525,13 @@ def render(action, data, guided=False, drafting=False):
             for item in items:
                 for path in item["paths"]:
                     ui.paragraph(path)
-            show("next", "Remove --dry-run to save the inputs and draft.")
+            show("next", "Remove --dry-run to save them.")
         elif drafting:
             pass
-        elif data.get("agent") and data.get("no_draft"):
-            show("next", "Run tk draft to write cited pages.")
+        elif data.get("no_draft") and any(item["kind"] == "repository" for item in items):
+            show("next", "Run tk open to read the project: README first, documents in the menu.")
+        elif data.get("no_draft"):
+            show("next", "Saved. Loose documents are not shown as a project; ingest their repository to read them in tk open.")
         elif data.get("agent"):
             show("next", "Nothing new to draft. Run tk preview to read the draft.")
         elif not data.get("agent"):

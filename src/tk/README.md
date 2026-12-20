@@ -187,11 +187,9 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    tk ingest https://gitlab.example.com/group/project.git --dry-run
    ```
 
-   That one command saves the inputs and, if Cortex Code, Codex or
-   Claude Code is installed, has the model write cited draft pages for **all** of them right
-   away, batch after batch. You don't approve each document or each batch.
-   Use `--dry-run` to list what would be read without saving or sending
-   anything, or `--no-draft` to save the inputs only.
+   That one command saves the inputs on this Mac. Nothing is sent to a
+   model and nothing is published. Use `--dry-run` to list what would be
+   read without saving anything.
    A folder that isn't a Git checkout supplies each supported document in it,
    skipping hidden files, code and agent instruction files. A document that
    fails a check (for example a suspected secret) is skipped with its reason
@@ -202,26 +200,29 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    with your existing Git access. This is a snapshot, not registration for
    scheduled collection. Run the same command to refresh. TK will not replace
    a manually edited copy.
-2. Run **`tk preview`** to read the draft. Open a generated page and follow
-   its citations back to the named document and line or page. Cortex Code
-   uses Sonnet 5.5 (`claude-sonnet-5-5`); Codex, then Claude Code, is used
-   if Cortex isn't installed. **Draft with…** in the preview drafts any
-   sources added since. Each ingested repository is a project whose home
-   page is its own README, followed by its decision records (ADRs) and other
-   documents. Each document is a page of its own, shown whole, and every
-   citation opens it at the cited line. Conflicts between sources are under
-   **Open questions**.
-3. When the draft reads well, a maintainer in a current wiki checkout can
-   run `tk preview --check` and use the printed `tk preview --stage` command.
-   It stages the drafted pages, each project's README home page and the
-   project's documents in full. On the shared wiki, citations open the
-   document at the cited line. Publishing makes those documents readable
-   by everyone with access to the wiki.
-   Review the branch before sharing it through your normal Git review. This
-   is the one human check: nothing is published before it.
+2. Run **`tk open`**. Each ingested repository is listed under
+   **Projects** on the home page and in the menu. Opening a project shows
+   its own README. Its documents are in the menu in the repository's folder
+   layout, each shown whole, and links between them work. The repository is
+   taken as accurate: there is nothing to review or accept. Run the same
+   `tk ingest` command again to refresh it; an open wiki picks up the change.
+   Loose documents that aren't part of a repository are saved but aren't
+   shown as a project.
 
-**What the agent receives:** `tk ingest` (without `--dry-run` or
-`--no-draft`), `tk draft` or a click on **Draft with…** sends extracted text
+These project pages are local to this Mac for now. Checking a project's
+documents for consistency, comparing decisions across projects and best
+practice contracts are the next steps; the design is in
+[docs/wiki-design.md](../../docs/wiki-design.md).
+
+### Earlier workflow: model-drafted pages
+
+This workflow is being replaced by the design above. It still works on
+request. `tk ingest --draft` or `tk draft` has a model write cited draft
+pages from the saved inputs. `tk preview` shows them, and a maintainer can
+run `tk preview --check` and the printed `tk preview --stage` command to
+stage them, with each project's README and documents, on a review branch.
+
+**What the agent receives:** `tk ingest --draft`, `tk draft` or a click on **Draft with…** sends extracted text
 from previously uncited inputs to the installed CLI's provider. Each input is
 sent once per run. Use only accounts and documents approved for this audience.
 The model does the editorial work: it merges sources, reconciles names and
@@ -234,7 +235,7 @@ a numbered file instead.
 
 **Later batches:** `tk draft` drafts every source added since the last run.
 Use `tk draft --agent codex` or `--agent claude` to choose a CLI for one run.
-To make that the standing choice, so `tk ingest` drafts with it too, set
+To make that the standing choice, so `tk ingest --draft` uses it too, set
 `export TK_DRAFT_AGENT=codex` (or `claude`, or `cortex`) in your shell profile.
 Cortex requires batch access through your Snowflake account. After a Cortex
 error, switching to another CLI requires a new click, command or setting; TK

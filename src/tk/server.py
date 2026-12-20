@@ -17,6 +17,7 @@ import guide
 import health
 import knowledge
 import library
+import mirror
 import onboard
 import portal
 from sources import scan
@@ -54,6 +55,7 @@ def site():
         revision,
         tuple(portal.waiting(revision)),
         tuple(p.stat().st_mtime_ns for p in sorted((knowledge.CODE / "web").iterdir())),
+        mirror.stamp(knowledge.ROOT),
     )
     if stamp != STAMP or not health.valid(SITE, revision, True):
         portal.build(True, SITE, ref=revision)

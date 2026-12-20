@@ -291,14 +291,29 @@ print("Here are the pages:\\n```json\\n" + {REPLY!r} + "\\n```")
         self.assertFalse([n for n in result["notices"] if "next batch" in n])
         self.assertTrue(work.review(self.root)["review"])
 
-    def test_ingest_drafts_right_away_and_never_publishes(self):
+    def test_ingest_saves_without_drafting_unless_asked(self):
+        docs = self.home / "docs"
+        docs.mkdir()
+        (docs / "Dispatch.md").write_text("# Dispatch\n\nMissing counts are not zero.\n")
+        shutil.rmtree(self.root / work.INPUT)
+        p = subprocess.run(
+            [sys.executable, "-B", k.CODE / "cli.py", "ingest", docs, "--json"],
+            cwd=self.home, env=self.env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
+        result = json.loads(p.stdout)
+        self.assertIsNone(result["draft"])
+        self.assertIsNone(result["agent"])
+        self.assertFalse(list((self.root / work.DRAFT).glob("*.md")) if (self.root / work.DRAFT).is_dir() else [])
+
+    def test_ingest_with_draft_drafts_right_away_and_never_publishes(self):
         docs = self.home / "docs"
         docs.mkdir()
         (docs / "Dispatch.md").write_text("# Dispatch\n\nMissing counts are not zero.\n")
         shutil.rmtree(self.root / work.INPUT)
         before = k.git(self.root, "rev-parse", "HEAD")
         p = subprocess.run(
-            [sys.executable, "-B", k.CODE / "cli.py", "ingest", docs, "--json"],
+            [sys.executable, "-B", k.CODE / "cli.py", "ingest", docs, "--draft", "--json"],
             cwd=self.home, env=self.env, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
