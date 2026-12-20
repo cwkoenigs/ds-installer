@@ -93,7 +93,7 @@ def build(local=False, output=None, *, ref=None):
             + [{v["title"]: f"wiki/{k}.md"} for k, v in current.items()]
         },
         {
-            "Projects": [
+            "Project tools": [
                 {"Create a project": "create.md"},
                 {"Check guidance": "guide.md"},
                 {"Record a lesson": "record.md"},
@@ -167,6 +167,14 @@ def build(local=False, output=None, *, ref=None):
         static.mkdir(parents=True)
         for f in ["style.css", "site.js", "create.js", "guide.js"] if local else ["style.css"]:
             shutil.copyfile(knowledge.CODE / "web" / f, static / f)
+        # Ingested repositories are shown as they are: README first, documents in the menu.
+        mirrored, mirror_list, mirror_problems = [], [], []
+        if local:
+            import mirror
+
+            mirrored, mirror_list, mirror_problems = mirror.write(ROOT, docs)
+            if mirrored:
+                nav.insert(1, {"Projects": mirrored})
         text = (
             (knowledge.CODE / "web/zensical.toml")
             .read_text()
@@ -271,6 +279,11 @@ Find previous work, follow the evidence, and check what the team has approved.
 ## Shared topics
 
 """
+        if mirror_list or mirror_problems:
+            block = "## Projects\n\n" + "\n".join(mirror_list)
+            if mirror_problems:
+                block += "\n\nCould not show: " + "; ".join(html.escape(x) for x in mirror_problems)
+            top = top.replace("## Shared topics", block + "\n\n## Shared topics", 1)
         if refs:
 
             def priority(pair):
@@ -298,7 +311,7 @@ Find previous work, follow the evidence, and check what the team has approved.
                 + "\n\n[Browse the library](library/index.md) · [Review source health](health.md)\n\n## Shared topics",
             )
         awaiting = sorted(set(cfg["collection"].get("repositories", [])) - projects.keys())
-        if not refs and not projects and not awaiting:
+        if not refs and not projects and not awaiting and not mirror_list:
             top = top.replace(
                 "## Shared topics",
                 "## Start with one source\n\nThis is an empty knowledge base. [Learn how to import guidance](about.md) or [preview a starter](create.md). Nothing is sent to a remote service.\n\n## Shared topics",

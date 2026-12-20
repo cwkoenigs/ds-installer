@@ -1,0 +1,49 @@
+# Team wiki design: mirror, consistency, applied decisions, contracts
+
+Agreed with Clark on 2026-12-20. This replaces the earlier draft, check and stage workflow.
+
+## The idea
+
+The wiki reflects each project as it is. The model checks; it does not author project content.
+The goal is to stop best practices drifting between projects' ADRs.
+
+## What the wiki holds
+
+| Thing | What it is | Who writes it |
+|---|---|---|
+| Project | The repository as is: README as the front page, docs and ADRs rendered | The project. Trusted at ingest. |
+| Consistency report | Places where one project's documents disagree with each other, linked to both passages | The model, verified by quotation |
+| Applied decisions | One section for the whole wiki: decisions grouped by topic, one row per project, linked to the ADR | The model extracts, from ADRs only |
+| Contract | A team best practice made of numbered clauses, for example `DATA-003` | Proposed from applied decisions; a person approves the wording |
+| Drift finding | A project's decision differs from a contract clause, from what most projects decided, or both | The model, by comparing rows |
+| Exception | A drift the project has a stated reason for | The project, in its own ADR |
+
+## How it flows
+
+1. `tk ingest <repo>` mirrors the project. Opening it in `tk open` shows the README and docs. Nothing to accept.
+2. Curating a project into the main wiki checks it against itself (consistency report).
+3. The applied decisions section compares projects with each other and with the contracts.
+4. Each finding produces something back to the project, written into its checkout and never
+   committed or pushed: a findings note, and a draft ADR pre-filled two ways ("align" or
+   "record an exception because…").
+
+## Rules
+
+- Every finding is answered in the project's repository, not in the wiki UI. The project changes
+  its docs or commits an exception ADR; the next ingest closes the finding or records the exception.
+- An exception ADR names the clause it departs from with a line such as `Exception to: DATA-003`,
+  then the reason. That line ties the project's ADR to the contract.
+- A contract clause lists the projects holding exceptions and their reasons. Several projects with
+  the same exception means the clause needs an "unless…" condition.
+- The only human approval is on contract wording. Project content is never gated.
+
+## Build order
+
+1. Mirror: `tk open` shows each ingested project, README first, documents in the menu. Ingest no
+   longer drafts.
+2. Consistency report per project.
+3. Applied decisions, with drift against contracts and against the majority.
+4. Exceptions, contracts and the notes back to the project.
+
+The earlier `tk draft`, `tk preview --check` and `tk preview --stage` commands stay until steps
+2 to 4 replace them. Their quotation check is reused by the checks above.
