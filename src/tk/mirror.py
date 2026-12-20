@@ -15,9 +15,11 @@ import work
 from safety import safe_text
 
 FOLDERS = {"adr": "Decision records", "adrs": "Decision records", "decisions": "Decision records"}
-LINK = re.compile(r"(!?)\[([^\]\n]*)\]\(([^)\n]*)\)")
+# A destination may hold one level of balanced parentheses, as in guide(v2).md.
+LINK = re.compile(r"(!?)\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)")
+DIVIDER = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?")
 REFERENCE = re.compile(r"(?<!!)\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![\[(:])")
-DEFINITION = re.compile(r" {0,3}\[([^\]\n]+)\]:\s*(\S+)(?:\s+.*)?")
+DEFINITION = re.compile(r" {0,3}\[([^\]\n]+)\]:\s*(<[^>\n]*>|\S+)(?:\s+.*)?")
 FENCE = ("```", "~~~", "&#126;&#126;&#126;")
 
 
@@ -40,11 +42,18 @@ def page(rel):
 def pages(rels):
     """One output path per document. Two that would share a path (spec.md, spec.rst) stay apart."""
     paths, used = {}, set()
+
+    def route(path):
+        # The site serves guide.md and guide/index.md at the same address.
+        name = path.lower()[:-3]
+        return name[:-6] if name.endswith("/index") else "" if name == "index" else name
+
     for rel in sorted(rels, key=lambda r: (r != "README.md", not r.lower().endswith(".md"), r)):
-        path = page(rel)
-        if path.lower() in used:
-            path = rel + ".md"
-        used.add(path.lower())
+        path, n = page(rel), 1
+        while route(path) in used:
+            path = f"{rel}.md" if n == 1 else f"{rel}.{n}.md"
+            n += 1
+        used.add(route(path))
         paths[rel] = path
     return paths
 
@@ -53,15 +62,14 @@ def headings(raw, rel):
     """Where each heading of a Markdown document lands: its GitHub-style anchor name to a line anchor.
 
     Links use these line anchors, which this module writes itself, so a link never depends on how
-    the site names headings. The title line maps to the top of the page.
+    the site names headings.
     """
-    found, seen, fence, first = {}, {}, False, True
+    found, seen, fence = {}, {}, False
     if not rel.lower().endswith((".md", ".markdown")):
         return found
     for n, line in enumerate(raw.replace("\r\n", "\n").split("\n"), 1):
         if line.strip().startswith(FENCE[:2]):
             fence = not fence
-            first = False
             continue
         match = not fence and re.fullmatch(r" {0,3}(#{1,6})\s+(.*?)\s*#*\s*", line)
         if match:
@@ -69,10 +77,7 @@ def headings(raw, rel):
             name = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
             count = seen.get(name, 0)
             seen[name] = count + 1
-            title = first and match[1] == "#" and not line.startswith(" ")
-            found[name + (f"-{count}" if count else "")] = "" if title else f"#l{n}"
-        if line.strip():
-            first = False
+            found[name + (f"-{count}" if count else "")] = f"#l{n}"
     return found
 
 
@@ -94,7 +99,12 @@ def render(raw, rel, paths, anchors=None):
 
     def target(label, destination):
         """The page link for a destination inside this project, or None to leave the text alone."""
-        path, _, fragment = destination.strip().partition(" ")[0].strip("<>").partition("#")
+        destination = destination.strip()
+        if destination.startswith("<") and ">" in destination:
+            destination = destination[1 : destination.index(">")]
+        else:
+            destination = destination.partition(" ")[0]
+        path, _, fragment = destination.partition("#")
         if path.startswith("/") or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
             return None
         dest = posixpath.normpath(posixpath.join(posixpath.dirname(rel), unquote(path))) if path else rel
@@ -148,12 +158,16 @@ def render(raw, rel, paths, anchors=None):
         elif not fence:
             if line.startswith("# "):
                 if not titled and not any(x.strip() for x in out):
-                    titled, line, bare = True, "", ""
+                    # The page supplies the title. Its line anchor stays, for links to it.
+                    titled, bare = True, ""
+                    line = f'<a id="l{n}"></a>'
+                    marks.append(n)
                 else:
                     line = "#" + line
             if (
                 bare
                 and not bare.startswith("|")
+                and not DIVIDER.fullmatch(bare)
                 and not line.startswith(("    ", "\t"))
                 and not re.fullmatch(r"([-*_=])\1{2,}", bare.replace(" ", ""))
             ):

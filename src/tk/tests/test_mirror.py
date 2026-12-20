@@ -105,6 +105,34 @@ class Mirror(unittest.TestCase):
         self.assertIn("docs/spec.md'", flat)
         self.assertIn("docs/spec.rst.md'", flat)
 
+    def test_awkward_but_valid_markdown_keeps_working(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        k.dump(repo / "README.md", "[g]: <docs/My Guide.md>\n\n# Project\n\n[Top](#project) [G][g] [V](docs/guide(v2).md)"
+               " [A](<docs/My Guide.md> \"t\")\n\nName | Value\n--- | ---\na | b\n")
+        k.dump(repo / "docs/My Guide.md", "# Guide\n")
+        k.dump(repo / "docs/guide(v2).md", "# V2\n")
+        k.dump(repo / "docs/guide.md", "# Guide file\n")
+        k.dump(repo / "docs/guide/index.md", "# Guide folder\n")
+        k.dump(repo / "docs/spec.md", "# A\n")
+        k.dump(repo / "docs/spec.rst.md", "# B\n")
+        k.dump(repo / "docs/spec.rst", "C\n=\n")
+        _, _, problems = mirror.write(self.root, self.docs)
+        self.assertFalse(problems)
+        base = self.docs / "project/churn-model"
+        home = (base / "index.md").read_text()
+        self.assertIn('<a id="l3"></a>', home)
+        self.assertIn("[Top](#l3)", home)
+        self.assertIn("[G](docs/My%20Guide.md)", home)
+        self.assertIn("[V](docs/guide%28v2%29.md)", home)
+        self.assertIn("[A](docs/My%20Guide.md)", home)
+        self.assertIn("\n--- | ---\n", home)
+        paths = mirror.pages(["docs/guide.md", "docs/guide/index.md", "docs/spec.md", "docs/spec.rst.md", "docs/spec.rst"])
+        self.assertEqual(len({p.lower() for p in paths.values()}), 5)
+        self.assertNotEqual(paths["docs/guide/index.md"], "docs/guide/index.md")
+        self.assertEqual(paths["docs/spec.rst"], "docs/spec.rst.2.md")
+        self.assertIn("Guide file", (base / paths["docs/guide.md"]).read_text())
+        self.assertIn("Guide folder", (base / paths["docs/guide/index.md"]).read_text())
+
     def test_snapshots_saved_for_another_wiki_are_not_shown(self):
         marker = self.root / work.INPUT / "churn-model-0123456789ab" / work.RECEIPT
         k.dump(marker, {"kind": "repository", "files": {}, "audience": "another-wiki"})
