@@ -133,6 +133,31 @@ class Mirror(unittest.TestCase):
         self.assertIn("Guide file", (base / paths["docs/guide.md"]).read_text())
         self.assertIn("Guide folder", (base / paths["docs/guide/index.md"]).read_text())
 
+    def test_code_blocks_and_underlined_headings(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        k.dump(
+            repo / "docs/runbook.md",
+            "# Runbook\n\n````md\n```\n## Not a heading\n```\n````\n\n## Details\n\n[D](#details) [I](#installation)"
+            " [N](#not-a-heading)\n\nInstallation\n------------\n\nSteps.\n",
+        )
+        mirror.write(self.root, self.docs)
+        text = (self.docs / "project/churn-model/docs/runbook.md").read_text()
+        self.assertIn("[D](#l9)", text)
+        self.assertIn("[I](#l13)", text)
+        self.assertIn('Installation <a id="l13"></a>\n------------', text)
+        self.assertIn("\n## Not a heading\n", text)
+        self.assertNotIn("[N](", text)
+
+    def test_a_saved_copy_edited_to_hold_a_secret_is_not_shown(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        (repo / "docs/runbook.md").write_text("# Runbook\n\npassword = hunter2hunter2hunter2\n")
+        menu, listing, problems = mirror.write(self.root, self.docs)
+        self.assertEqual((menu, listing), ([], []))
+        self.assertIn("churn-model", problems[0])
+        self.assertIn("suspected secret", problems[0])
+        self.assertNotIn("hunter2", problems[0])
+        self.assertFalse((self.docs / "project/churn-model").exists())
+
     def test_snapshots_saved_for_another_wiki_are_not_shown(self):
         marker = self.root / work.INPUT / "churn-model-0123456789ab" / work.RECEIPT
         k.dump(marker, {"kind": "repository", "files": {}, "audience": "another-wiki"})

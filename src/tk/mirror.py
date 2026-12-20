@@ -12,15 +12,15 @@ from urllib.parse import quote, unquote
 
 import ingest
 import work
-from safety import safe_text
+from safety import safe_text, screen
 
 FOLDERS = {"adr": "Decision records", "adrs": "Decision records", "decisions": "Decision records"}
 # A destination may hold one level of balanced parentheses, as in guide(v2).md.
 LINK = re.compile(r"(!?)\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)")
+UNDERLINE = re.compile(r" {0,3}(=+|-+)\s*")
 DIVIDER = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?")
 REFERENCE = re.compile(r"(?<!!)\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![\[(:])")
 DEFINITION = re.compile(r" {0,3}\[([^\]\n]+)\]:\s*(<[^>\n]*>|\S+)(?:\s+.*)?")
-FENCE = ("```", "~~~", "&#126;&#126;&#126;")
 
 
 def stamp(root):
@@ -58,22 +58,49 @@ def pages(rels):
     return paths
 
 
+def outside_code(lines):
+    """For each line, whether it is outside a fenced code block (and is not a fence line itself).
+
+    A block closes only on a fence of the same character at least as long as the one that opened
+    it, so a four-backtick block can show a three-backtick example.
+    """
+    flags, opened = [], None
+    for line in lines:
+        match = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if opened:
+            if match and match[1][0] == opened[0] and len(match[1]) >= len(opened) and not match[2].strip():
+                opened = None
+            flags.append(False)
+        elif match and not (match[1][0] == "`" and "`" in match[2]):
+            opened = match[1]
+            flags.append(False)
+        else:
+            flags.append(True)
+    return flags
+
+
 def headings(raw, rel):
     """Where each heading of a Markdown document lands: its GitHub-style anchor name to a line anchor.
 
     Links use these line anchors, which this module writes itself, so a link never depends on how
     the site names headings.
     """
-    found, seen, fence = {}, {}, False
+    found, seen = {}, {}
     if not rel.lower().endswith((".md", ".markdown")):
         return found
-    for n, line in enumerate(raw.replace("\r\n", "\n").split("\n"), 1):
-        if line.strip().startswith(FENCE[:2]):
-            fence = not fence
+    lines = raw.replace("\r\n", "\n").split("\n")
+    prose = outside_code(lines)
+    for n, line in enumerate(lines, 1):
+        if not prose[n - 1] or line.startswith(("    ", "\t")):
             continue
-        match = not fence and re.fullmatch(r" {0,3}(#{1,6})\s+(.*?)\s*#*\s*", line)
-        if match:
-            text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", match[2])
+        match = re.fullmatch(r" {0,3}#{1,6}\s+(.*?)\s*#*\s*", line)
+        text = match[1] if match else None
+        # A line underlined with === or --- is a heading too.
+        if text is None and line.strip() and n < len(lines) and prose[n] and UNDERLINE.fullmatch(lines[n]):
+            if not re.match(r" {0,3}([-*+>|]|\d+[.)])\s", line) and (n < 2 or not lines[n - 2].strip()):
+                text = line.strip()
+        if text is not None:
+            text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
             name = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
             count = seen.get(name, 0)
             seen[name] = count + 1
@@ -124,11 +151,8 @@ def render(raw, rel, paths, anchors=None):
         return (not image and target(label, destination)) or match[0]
 
     lines = raw.replace("\r\n", "\n").split("\n")
-    prose, fence = [], False
-    for line in lines:
-        if line.strip().startswith(FENCE[:2]):
-            fence = not fence
-        prose.append(not fence and not line.strip().startswith(FENCE[:2]) and not line.startswith(("    ", "\t")))
+    text_line = outside_code(lines)
+    prose = [flag and not line.startswith(("    ", "\t")) for flag, line in zip(text_line, lines)]
     # Reference-style links: [text][label] with "[label]: destination" on a line of its own.
     defined = {}
     for n, line in enumerate(lines):
@@ -150,12 +174,11 @@ def render(raw, rel, paths, anchors=None):
         if target("", destination):
             links.pop()
             kept[n] = ""
-    out, marks, fence, titled = [], [], False, False
+    out, marks, titled = [], [], False
+    # Screening keeps the line count, so the same lines are code before and after it.
     for n, line in enumerate(safe_text("\n".join(kept), strip=False).split("\n"), 1):
         bare = line.strip()
-        if bare.startswith(FENCE):
-            fence = not fence
-        elif not fence:
+        if text_line[n - 1]:
             if line.startswith("# "):
                 if not titled and not any(x.strip() for x in out):
                     # The page supplies the title. Its line anchor stays, for links to it.
@@ -231,8 +254,11 @@ def write(root, docs):
         origin = " at ".join(x for x in (project["branch"], project["revision"][:12]) if x)
         paths = pages(rels)
         try:
+            # A saved copy can be edited after ingest, so it is screened again before it is shown.
             texts = {
-                rel: (root / work.INPUT / sources[ident]).read_text(encoding="utf-8-sig", errors="replace")
+                rel: screen(
+                    (root / work.INPUT / sources[ident]).read_text(encoding="utf-8-sig", errors="replace"), rel
+                )
                 for rel, ident in rels.items()
             }
             anchors = {rel: headings(raw, rel) for rel, raw in texts.items()}
