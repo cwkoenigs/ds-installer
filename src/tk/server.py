@@ -131,10 +131,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({"error": "Invalid draft request."}, 400)
                 body = json.loads(self.rfile.read(size))
                 if (not isinstance(body, dict) or set(body) != {"agent", "stamp"}
-                        or body["agent"] not in ("cortex", "codex") or not isinstance(body["stamp"], str)):
+                        or body["agent"] not in drafting.NAMES or not isinstance(body["stamp"], str)):
                     return self.send({"error": "Choose an available agent."}, 400)
                 try:
-                    result = drafting.draft(knowledge.ROOT, body["agent"], expected=body["stamp"],
+                    result = drafting.draft_all(knowledge.ROOT, body["agent"], expected=body["stamp"],
                                             guard=check_selection)
                 except drafting.Unavailable as exc:
                     return self.send({"error": str(exc), "unavailable": True}, 400)

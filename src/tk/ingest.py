@@ -208,6 +208,47 @@ def collect(root, source, dry_run=False):
         os.close(fd)
 
 
+def documents(root, folder):
+    """Every supported document in a plain folder. Hidden files, links and agent instructions stay out."""
+    folder = folder.resolve()
+    if folder == root or folder.is_relative_to(root) or root.is_relative_to(folder):
+        raise ValueError("Choose a folder of originals outside the wiki.")
+    found = []
+    for path in sorted(folder.rglob("*")):
+        rel = path.relative_to(folder)
+        if any(part.startswith((".", "~$")) for part in rel.parts) or path.is_symlink() or not path.is_file():
+            continue
+        if path.suffix.lower() in work.TYPES and path.name.upper() not in AGENT_FILES:
+            found.append(path)
+    if not found:
+        raise ValueError("No supported documents in this folder. Use Markdown, text, PDF or Office files.")
+    if len(found) > repo_input.MAX_DOCS:
+        raise ValueError(f"More than {repo_input.MAX_DOCS} documents. Choose a smaller folder.")
+    return found
+
+
+def gather(root, sources, dry_run=False):
+    """Ingest several sources in one pass. A plain folder (not a Git checkout) supplies each of its documents.
+
+    One unusable document in a folder is skipped with its reason instead of stopping the rest.
+    """
+    items, skipped = [], []
+    for source in sources:
+        remote = "://" in source or source.startswith("git@")
+        path = None if remote else Path(source).expanduser()
+        if path is not None and path.is_dir() and not path.is_symlink() and not (path / ".git").exists():
+            for doc in documents(root, path):
+                try:
+                    items.append(collect(root, str(doc), dry_run))
+                except ValueError as exc:
+                    skipped.append(f"{doc.relative_to(path.resolve())}: {exc}")
+        else:
+            items.append(collect(root, source, dry_run))
+    if not items:
+        raise ValueError(skipped[0] if skipped else "Nothing to ingest.")
+    return items, skipped
+
+
 def _collect(root, source, dry_run):
     owner = audience(root)
     remote = "://" in source or source.startswith("git@")

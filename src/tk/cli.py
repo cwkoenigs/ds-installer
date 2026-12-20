@@ -53,11 +53,18 @@ def parser():
     def command(name, help_text):
         return commands.add_parser(name, help=help_text, description=help_text, allow_abbrev=False)
 
-    p = command("ingest", "bring a file, Git checkout or HTTPS repository into private inputs")
-    p.add_argument("source", nargs="?", metavar="SOURCE", help="document, project folder, or HTTPS clone URL")
+    p = command("ingest", "bring documents, a folder or a repository into private inputs and draft cited pages")
+    p.add_argument(
+        "source", nargs="*", metavar="SOURCE", help="documents, a folder of documents, a project folder, or HTTPS clone URL"
+    )
     p.add_argument("--dry-run", action="store_true", help="list eligible inputs without saving them")
+    p.add_argument("--no-draft", action="store_true", help="save the inputs without drafting pages")
     p = command("draft", "send new source text to an installed CLI and save cited private drafts")
-    p.add_argument("--agent", choices=("cortex", "codex"), help="default: Cortex Code (Sonnet 5.5), then Codex if absent")
+    p.add_argument(
+        "--agent",
+        choices=("cortex", "codex", "claude"),
+        help="default: TK_DRAFT_AGENT if set, else Cortex Code (Sonnet 5.5), then Codex, then Claude Code",
+    )
     p = command("find", "search published knowledge, with evidence and authority labels")
     p.add_argument("words", nargs="+", metavar="query")
     p.add_argument("--limit", type=int, default=5, help="number of results (1-50)")
@@ -365,18 +372,50 @@ def short_folder(path):
 
 
 def intake(args, machine):
-    source = args.source
-    if not source and not machine and sys.stdin.isatty():
+    import drafting
+
+    sources = args.source
+    if not sources and not machine and sys.stdin.isatty():
         show("wiki", short_folder(ROOT))
-        show("private", "Use a document, a Git checkout or an HTTPS clone URL. No uploads.")
-        source = input(ui.prompt("Source")).strip()
-        if source.startswith(("'", '"')) or "\\ " in source:
-            paths = shlex.split(source)
-            if len(paths) == 1:
-                source = paths[0]
-    if not source:
-        raise ValueError("Use tk ingest FILE_OR_REPO, or tk ingest . in a project.")
-    return ingest.collect(ROOT, source, args.dry_run)
+        show("private", "Drag in documents or a folder, or paste a Git checkout or HTTPS clone URL. No uploads.")
+        typed = input(ui.prompt("Source")).strip()
+        try:
+            sources = shlex.split(typed) if typed.startswith(("'", '"')) or "\\ " in typed else [typed]
+        except ValueError:
+            sources = [typed]
+        sources = [source for source in sources if source]
+    if not sources:
+        raise ValueError("Use tk ingest FILE_OR_FOLDER, or tk ingest . in a project.")
+    items, skipped = ingest.gather(ROOT, sources, args.dry_run)
+    if len(items) == 1 and not skipped:
+        data = dict(items[0])
+    else:
+        data = {
+            "wiki": str(ROOT),
+            "dry_run": args.dry_run,
+            "items": items,
+            "count": sum(item["count"] for item in items),
+            "skipped": skipped,
+            "published": False,
+            "registered": False,
+        }
+    data["draft"] = None
+    agent = next(iter(drafting.agents()), None)
+    if args.dry_run or args.no_draft or not agent or not work.review(ROOT)["uncited"]:
+        data["agent"] = agent
+        data["no_draft"] = bool(args.no_draft) and bool(work.review(ROOT)["uncited"])
+        return data
+    # Ingesting is the go-ahead: the model drafts every new source now, without a click per batch.
+    if not machine:
+        render("ingest", data, drafting=True)
+        show("drafting", f"{drafting.label(agent)} is writing cited pages. Nothing will be published.")
+        sys.stdout.flush()
+    try:
+        data["draft"] = drafting.draft_all(ROOT, agent)
+    except ValueError as exc:
+        data["warning"] = f"Inputs saved, but drafting stopped: {exc}"
+    data["agent"] = agent
+    return data
 
 
 def write_draft(args, machine):
@@ -386,7 +425,7 @@ def write_draft(args, machine):
     if name and not machine:
         show("drafting", f"Using {drafting.label(name)} for uncited source text. Nothing will be published.")
         sys.stdout.flush()
-    return drafting.draft(ROOT, name)
+    return drafting.draft_all(ROOT, name)
 
 
 def launch(args, machine):
@@ -435,31 +474,66 @@ def show_collection(collection):
         print(printable(registration["url"]))
 
 
-def render(action, data, guided=False):
+def render(action, data, guided=False, drafting=False):
     if action == "draft":
         for title in data["pages"]:
             show("draft", title)
         for note in data["notices"]:
             show("review", note)
         show("next", "Open or refresh tk preview and check the citations.")
+    elif action == "ingest" and not drafting and (data.get("draft") or data.get("warning")):
+        # The intake lines were printed before drafting started.
+        if draft := data.get("draft"):
+            for title in draft["pages"]:
+                show("draft", title)
+            for note in draft["notices"]:
+                show("note", note)
+            pages, total = len(draft["pages"]), draft["cited"] + draft["remaining"]
+            show(
+                "drafted",
+                f"{pages} page{'s' if pages != 1 else ''} citing {draft['cited']} of {total} "
+                f"source{'s' if total != 1 else ''} · nothing published",
+            )
+            show("next", "Run tk preview to read the draft.")
+        else:
+            show("stopped", data["warning"])
+            show("next", "Fix the problem above, then run tk draft.")
     elif action == "ingest":
         show("wiki", short_folder(data["wiki"]))
-        show("source", data["name"])
-        if data["kind"] == "repository":
-            show("snapshot", f"{data['branch']} · one-time copy of committed docs · not registered")
+        items = data.get("items", [data])
+        for item in items:
+            show("source", item["name"])
+            if item["kind"] == "repository":
+                show("snapshot", f"{item['branch']} · one-time copy of committed docs · not registered")
+            if item.get("ignored"):
+                show("skipped", f"{item['ignored']} outside the documentation rules")
+            if item["note"]:
+                show("note", f"{item['name']}: {item['note']}" if len(items) > 1 else item["note"])
+        for reason in data.get("skipped", []):
+            show("skipped", reason)
         count = data["count"]
-        state = "preview" if data["dry_run"] else data["state"]
-        show(state, f"{count} private input{'s' if count != 1 else ''} · nothing published")
-        if data.get("ignored"):
-            show("skipped", f"{data['ignored']} outside the documentation rules")
-        if data["note"]:
-            show("review", data["note"])
         if data["dry_run"]:
-            for path in data["paths"]:
-                ui.paragraph(path)
-            show("next", "Remove --dry-run to save the inputs.")
+            state = "preview"
+        elif len(items) == 1:
+            state = items[0]["state"]
         else:
-            show("next", "Run tk preview to draft with Cortex or Codex.")
+            state = "saved"
+        show(state, f"{count} private input{'s' if count != 1 else ''} · nothing published")
+        if data["dry_run"]:
+            for item in items:
+                for path in item["paths"]:
+                    ui.paragraph(path)
+            show("next", "Remove --dry-run to save the inputs and draft.")
+        elif drafting:
+            pass
+        elif data.get("agent") and data.get("no_draft"):
+            show("next", "Run tk draft to write cited pages.")
+        elif data.get("agent"):
+            show("next", "Nothing new to draft. Run tk preview to read the draft.")
+        elif not data.get("agent"):
+            show("next", "Install and sign in to Cortex Code, Codex or Claude Code, then run tk draft.")
+        else:
+            show("next", "Run tk draft to write cited pages.")
     elif action == "check":
         show("published", data["revision"])
         show("template", data["type"])
