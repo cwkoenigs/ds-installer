@@ -186,7 +186,6 @@ print("Here are the pages:\\n```json\\n" + {REPLY!r} + "\\n```")
     def test_bad_claims_and_changed_sources_leave_no_partial_pages(self):
         for bad in (
             dict(source=99),
-            dict(quote="fictional evidence"),
             dict(text="malformed [link]"),
             dict(label="https://example.invalid"),
             dict(text="Unexpected\nnew line"),
@@ -208,6 +207,33 @@ print("Here are the pages:\\n```json\\n" + {REPLY!r} + "\\n```")
         ):
             drafting.draft(self.root)
         self.assertFalse(list(self.folder.iterdir()))
+
+    def test_an_unquoted_claim_is_left_out_not_the_batch(self):
+        loose = dict(CLAIM, text="A claim the source does not say.", quote="fictional evidence for this claim")
+        short = dict(CLAIM, text="Too short to place.", quote="are not zero")
+        response = json.dumps({"pages": [
+            dict(PAGE, claims=[CLAIM, loose]),
+            dict(PAGE, title="Only unverified", claims=[loose, short]),
+        ]})
+        with patch.object(drafting, "invoke", return_value=response):
+            result = drafting.draft_all(self.root)
+        self.assertEqual(result["pages"], ["Count reconciliation"])
+        self.assertEqual(result["dropped"], 3)
+        self.assertIn("Left out 3 claims", " ".join(result["notices"]))
+        body = next(iter(work.review(self.root)["pages"].values()))["body"]
+        self.assertIn("Keep unreported counts distinct", body)
+        self.assertNotIn("does not say", body)
+        # Every claim unverified: nothing is written and the run fails as before.
+        k.dump(self.root / work.INPUT / "other-0123456789ab" / "Other.md", "# Other\n\nA second source text here.\n")
+        with patch.object(drafting, "invoke", return_value=json.dumps({"pages": [dict(PAGE, title="X", claims=[loose])]})):
+            with self.assertRaisesRegex(ValueError, "Could not verify"):
+                drafting.draft(self.root)
+
+    def test_quotes_match_regardless_of_case_and_emphasis(self):
+        text = "Root cause: zero.\nA temperature-only room **therefore looked** like zero mortality."
+        self.assertEqual(drafting.locator(text, "a temperature-only room therefore looked", False), "line 2")
+        with self.assertRaises(ValueError):
+            drafting.locator(text, "A room therefore looked", False)
 
     def test_no_edits_and_no_overlapping_runs(self):
         path = self.folder / "practice-count-reconciliation.md"

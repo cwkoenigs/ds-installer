@@ -244,9 +244,11 @@ def evidence(root, snapshot, skip=frozenset()):
 
 def locator(text, quote, pdf):
     """Derive the locator from a literal excerpt rather than trusting a generated number."""
-    if not isinstance(quote, str) or not 4 <= len(quote.strip()) <= 600:
+    if not isinstance(quote, str) or not 4 <= len(quote.strip()) <= 600 or len(quote.split()) < 4:
         raise ValueError
-    match = re.search(r"\s+".join(re.escape(word) for word in quote.split()), text)
+    # Word for word, but not case or Markdown emphasis: "a room" still finds "A **room**".
+    between = r"[*_`]*\s+[*_`]*"
+    match = re.search(between.join(re.escape(word) for word in quote.split()), text, re.IGNORECASE)
     if not match:
         raise ValueError
     if pdf:
@@ -257,8 +259,12 @@ def locator(text, quote, pdf):
 
 
 def render(reply, docs, keys, snapshot, staging, taken=frozenset()):
-    """No model-selected paths or raw Markdown. Validate the entire response before writing."""
-    ready = {}
+    """No model-selected paths or raw Markdown. Validate the entire response before writing.
+
+    A malformed reply fails as a whole. A claim whose quotation is not found word for word
+    is left out and counted; a page with no verified claim is not written.
+    """
+    ready, dropped = {}, 0
     try:
         body = reply.strip()
         # Chat-style CLIs may wrap the object in a fence or a line of prose; keep only the object.
@@ -288,8 +294,14 @@ def render(reply, docs, keys, snapshot, staging, taken=frozenset()):
                 ):
                     raise ValueError
                 pdf = snapshot["sources"][ident].lower().endswith(".pdf")
-                loc = locator(docs[number - 1]["text"], claim["quote"], pdf)
+                try:
+                    loc = locator(docs[number - 1]["text"], claim["quote"], pdf)
+                except ValueError:
+                    dropped += 1
+                    continue
                 lines.append(f"{text.strip()} [{ident}: {label.replace(',', ' ').strip()}, {loc}]")
+            if len(lines) == 2:
+                continue
             stem = re.sub("[^a-z0-9]+", "-", title.lower()).strip("-")[:55] or "notes"
             # An earlier batch may already hold this title; never replace a page, number the new one.
             name, number = f"{kind}-{stem}", 1
@@ -300,11 +312,13 @@ def render(reply, docs, keys, snapshot, staging, taken=frozenset()):
             with path.open("x", encoding="utf-8") as f:
                 f.write("\n".join(lines[:2]) + "\n\n" + "\n\n".join(lines[2:]) + "\n")
             ready[path] = work.page(path, snapshot["sources"])
+        if not ready:
+            raise ValueError
     except (ValueError, TypeError, KeyError, FileExistsError, AttributeError):
         raise ValueError(
             "Could not verify the agent's pages or quotations. Nothing saved. Retry or check the sources."
         ) from None
-    return ready
+    return ready, dropped
 
 
 def draft(root, agent=None, *, expected=None, guard=lambda: None, skip=frozenset()):
@@ -344,7 +358,7 @@ def draft(root, agent=None, *, expected=None, guard=lambda: None, skip=frozenset
         folder = root / work.DRAFT
         with tempfile.TemporaryDirectory(dir=folder, prefix=".draft-") as tmp:
             taken = {f.name for f in folder.iterdir()}
-            ready = render(reply, docs, keys, snapshot, Path(tmp), taken)
+            ready, dropped = render(reply, docs, keys, snapshot, Path(tmp), taken)
             unchanged()
             ingest.check_private(root, [f"{work.DRAFT}/{file.name}" for file in ready])
             # Exclusive hard links preserve human edits, even if another writer races us.
@@ -368,6 +382,7 @@ def draft(root, agent=None, *, expected=None, guard=lambda: None, skip=frozenset
             "cited": len(cited),
             "remaining": len(set(snapshot["uncited"]) - cited),
             "notices": notes,
+            "dropped": dropped,
             "sent": keys,
             "published": False,
         }
@@ -381,7 +396,7 @@ def draft_all(root, agent=None, *, expected=None, guard=lambda: None):
     The first batch fails like draft(). After that, an error stops the run and is reported
     beside the pages already saved; nothing is resent to another provider.
     """
-    sent, pages, notices, result = set(), [], [], None
+    sent, pages, notices, result, dropped = set(), [], [], None, 0
     for _ in range(ROUNDS):
         try:
             result = draft(root, agent, expected=expected if result is None else None, guard=guard, skip=sent)
@@ -398,9 +413,15 @@ def draft_all(root, agent=None, *, expected=None, guard=lambda: None):
             break
         sent.update(result["sent"])
         pages += result["pages"]
+        dropped += result["dropped"]
         notices += [note for note in result["notices"] if not note.endswith(NEXT_BATCH)]
     else:
         notices.append("Very large intake: run tk draft to continue with the remaining sources.")
+    if dropped:
+        notices.append(
+            f"Left out {dropped} claim{'s' if dropped != 1 else ''} whose quotation was not word for word "
+            "in its source. The pages keep every verified claim."
+        )
     snapshot = work.review(root)
     return {
         "agent": result["agent"],
@@ -408,5 +429,6 @@ def draft_all(root, agent=None, *, expected=None, guard=lambda: None):
         "cited": len(snapshot["sources"]) - len(snapshot["uncited"]),
         "remaining": len(snapshot["uncited"]),
         "notices": list(dict.fromkeys(notices)),
+        "dropped": dropped,
         "published": False,
     }
