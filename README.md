@@ -286,10 +286,14 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    its citations back to the named document and line or page. Cortex Code
    uses Sonnet 5.5 (`claude-sonnet-5-5`); Codex, then Claude Code, is used
    if Cortex isn't installed. **Draft with…** in the preview drafts any
-   sources added since. The overview lists every ingested project under
-   **Projects**, with conflicts between sources under **Open questions**.
+   sources added since. Each ingested repository is a project whose home
+   page is its own README, followed by its decision records (ADRs) and other
+   documents, each linked to the pages drafted from it. Conflicts between
+   sources are under **Open questions**.
 3. When the draft reads well, a maintainer in a current wiki checkout can
    run `tk preview --check` and use the printed `tk preview --stage` command.
+   It stages the drafted pages and each project's README home page, which
+   links to the pages drafted from that project.
    Review the branch before sharing it through your normal Git review. This
    is the one human check: nothing is published before it.
 

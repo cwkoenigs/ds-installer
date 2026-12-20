@@ -66,7 +66,7 @@ def projects(root, sources):
             found[folder] = (
                 {
                     "name": re.sub(r"-[0-9a-f]{12}$", "", folder),
-                    "revision": str(receipt.get("revision", ""))[:12],
+                    "revision": str(receipt.get("revision", "")),
                     "branch": str(receipt.get("branch", "")),
                     "readme": None,
                     "title": re.sub(r"-[0-9a-f]{12}$", "", folder),
@@ -97,6 +97,22 @@ def heading(path):
     except OSError:
         pass
     return None
+
+
+def owners(pages, sources, projects):
+    """A drafted page belongs to a project when every claim cites that project's documents."""
+    found = {}
+    for key, row in pages.items():
+        folders = {sources[i].partition("/")[0] for i in row["ids"]}
+        if len(folders) == 1 and next(iter(folders)) in projects:
+            found[key] = next(iter(folders))
+    return found
+
+
+def tag(rendered, project, home=False):
+    """Name the page's project in its library header so the published site can link them."""
+    extra = f"project = {json.dumps(project)}\n" + ("home = true\n" if home else "")
+    return rendered.replace("+++\n", "+++\n" + extra, 1)
 
 
 def homes(projects):
@@ -222,15 +238,37 @@ def stage(root, token):
     selected = {}
     base = k.published(root)
     existing = library.catalog(root, base)
+    found, sources = snapshot["projects"], snapshot["sources"]
+    owner = owners(snapshot["pages"], sources, found)
+
+    def claim(key, document):
+        match = existing.get(key)
+        if match and (match["source"] != "work-documents" or match["document"] != document):
+            raise ValueError("A different source already uses this ID: " + key)
+
     for slug, row in snapshot["pages"].items():
-        match = existing.get("work-" + slug)
-        if match and (match["source"] != "work-documents" or match["document"] != slug + ".md"):
-            raise ValueError("A different source already uses this ID: " + slug)
+        claim("work-" + slug, slug + ".md")
         text = f'+++\nstatus = "reference"\nkind = "{row["kind"]}"\n+++\n# {row["title"]}\n\n{row["body"]}'
         digest = hashlib.sha256("\n".join(row["ids"]).encode()).hexdigest()
-        selected[k.slug("work-" + slug)] = library.render_reference(
-            "work-documents", slug + ".md", digest, text
+        page = library.render_reference("work-documents", slug + ".md", digest, text)
+        if slug in owner:
+            page = tag(page, found[owner[slug]]["name"])
+        selected[k.slug("work-" + slug)] = page
+    # Each project's own README is published whole as its home page, beside the pages drafted from it.
+    for folder, project in found.items():
+        if not project["readme"]:
+            continue
+        document = project["name"] + "/README.md"
+        key = k.slug("work-project-" + project["name"])
+        claim(key, document)
+        readme = (root / INPUT / sources[project["readme"]]).read_text(encoding="utf-8-sig", errors="replace")
+        readme = re.sub(r"\A\s*# [^\n]*\n", "", readme)
+        readme = re.sub(r"(?m)^# (?=\S)", "## ", readme).strip() or "The README is empty."
+        text = f'+++\nstatus = "reference"\nkind = "project"\n+++\n# {project["title"]}\n\n{readme}'
+        revision = project["revision"] if re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", project["revision"]) else (
+            hashlib.sha256(readme.encode()).hexdigest()
         )
+        selected[key] = tag(library.render_reference("work-documents", document, revision, text), project["name"], True)
     return library.stage(root, base, selected)
 
 
@@ -249,7 +287,7 @@ def source_name(name):
 
 def project_home(root, project, sources, pages, mine):
     """The project's own README is the home page; its documents and drafted pages follow."""
-    origin = " at ".join(display(x) for x in (project["branch"], project["revision"]) if x)
+    origin = " at ".join(display(x) for x in (project["branch"], project["revision"][:12]) if x)
     lines = [
         f"# {display(project['title'])}",
         f"**Project home** · repository {display(project['name'])}"
@@ -258,7 +296,7 @@ def project_home(root, project, sources, pages, mine):
     if project["readme"]:
         readme = (root / INPUT / sources[project["readme"]]).read_text(encoding="utf-8-sig", errors="replace")
         readme = re.sub(r"\A\s*# [^\n]*\n", "", readme)
-        readme = re.sub(r"(?m)^#(?=#{0,4} )", "##", readme)
+        readme = re.sub(r"(?m)^# (?=\S)", "## ", readme)
         lines.append(safe_text(readme) or "The README is empty.")
         lines.append(f"[README.md](../sources.md#{project['readme'].lower()})")
     else:
@@ -327,12 +365,7 @@ def build(root, output, revision):
         for asset in ("style.css", "draft.js"):
             shutil.copyfile(k.CODE / "web" / asset, docs / "static" / asset)
         found = data["projects"]
-        # A drafted page belongs to a project when every claim cites that project's documents.
-        owner = {}
-        for key, row in pages.items():
-            folders = {sources[i].partition("/")[0] for i in row["ids"]}
-            if len(folders) == 1 and next(iter(folders)) in found:
-                owner[key] = next(iter(folders))
+        owner = owners(pages, sources, found)
         for key, row in pages.items():
             text = safe_text(row["body"])
             for match in CITE.finditer(row["body"]):

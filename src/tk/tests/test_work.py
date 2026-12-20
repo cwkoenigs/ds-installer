@@ -45,6 +45,32 @@ class WorkDraft(unittest.TestCase):
         k.git(self.root, "merge", "--ff-only", branch)
         self.assertEqual(work.stage(self.root, result["review"]), "No reference changes.")
 
+    def test_a_project_readme_is_staged_as_its_home_with_its_drafted_pages(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        k.dump(repo / "README.md", "# Member churn model\n\nScores members monthly.\n\n# Owners\n\nRetention.\n")
+        k.dump(repo / "docs/adr/0001-boost.md", "# 1. Use gradient boosting\n\nStatus: Accepted\n")
+        k.dump(repo / work.RECEIPT, {"kind": "repository", "revision": "b" * 40, "branch": "main"})
+        adr = next(i for i, n in work.inventory(self.root)[0].items() if n.endswith("0001-boost.md"))
+        (self.root / work.DRAFT / "decision-boosting.md").write_text(
+            f"# Use gradient boosting\nKind: decision\n\nThe model uses boosting. [{adr}: Churn ADR 1, line 1]\n"
+        )
+        result = work.review(self.root)
+        self.assertFalse(result["issues"])
+        branch = work.stage(self.root, result["review"])
+        refs = library.catalog(self.root, branch)
+        home = refs["work-project-churn-model"]
+        self.assertEqual((home["title"], home["kind"], home["project"], home["home"]),
+                         ("Member churn model", "project", "churn-model", True))
+        self.assertEqual((home["document"], home["revision"]), ("churn-model/README.md", "b" * 40))
+        self.assertIn("Scores members monthly.", home["body"])
+        self.assertIn("\n## Owners", "\n" + home["body"])
+        self.assertNotIn("### Owners", home["body"])
+        self.assertNotIn("# Member churn model", home["body"])
+        self.assertEqual(refs["work-decision-boosting"]["project"], "churn-model")
+        self.assertNotIn("project", refs["work-handoff"])
+        k.git(self.root, "merge", "--ff-only", branch)
+        self.assertEqual(work.stage(self.root, result["review"]), "No reference changes.")
+
     def test_restage_requires_the_same_tree_not_just_the_same_parent(self):
         root = self.root
         token = work.review(root)["review"]

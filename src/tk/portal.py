@@ -176,8 +176,14 @@ def build(local=False, output=None, *, ref=None):
             note = ", ".join([r["status"], *issues[key]])
             catalog += f"\n- [{r['title']}]({key}.md) · {r['source']} · {note}"
             raw = f"# {r['title']}\n\n**Reference only** · Source status: {note} · Version: {r.get('version') or 'not specified'}\n\n"
-            if r["source"] == "work-documents":
-                raw += f"Reviewed document summary · {r['kind']}\n\n"
+            project = r.get("project")
+            home = next((x for x, h in refs.items() if h.get("home") and h.get("project") == project), None)
+            if r["source"] == "work-documents" and r.get("home"):
+                raw += f"Project home · the {r['document'].split('/')[0]} repository's README"
+                raw += f" at `{r['revision'][:12]}`\n\n"
+            elif r["source"] == "work-documents":
+                raw += f"Reviewed document summary · {r['kind']}"
+                raw += f" · from [{refs[home]['title']}]({home}.md)\n\n" if project and home else "\n\n"
             else:
                 raw += f"Source: `{r['source']}:{r['document']}` at `{r['revision']}` · Document date: {r.get('date') or 'unknown'}\n\n"
             if r["status"] == "accepted":
@@ -189,6 +195,16 @@ def build(local=False, output=None, *, ref=None):
                 if r["source"] == "work-documents":
                     body = re.sub(r"&#91;D[a-f0-9]{12}: ", "&#91;", body)
                 raw += body + "\n"
+                if r.get("home"):
+                    # The README is the project's own words; link what the team drafted from its other documents.
+                    mine = sorted(
+                        ((x, h) for x, h in refs.items() if h.get("project") == project and not h.get("home")),
+                        key=lambda pair: (pair[1]["kind"], pair[1]["title"].lower()),
+                    )
+                    if mine:
+                        raw += "\n## From this project's documents\n\n" + "\n".join(
+                            f"- [{h['title']}]({x}.md) · {h['kind']}" for x, h in mine
+                        ) + "\n"
             dump(docs / "library" / (key + ".md"), raw)
         if not refs:
             catalog += (
