@@ -6,8 +6,10 @@ from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
 _SECRET = re.compile(
-    r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|glpat-|sk-(?:proj-)?)[\w-]{18,}"
-    r"|AKIA[A-Z0-9]{16}|https?://[^\s/]+:[^\s/]+@|xox[baprs]-[\w-]{14,}"
+    r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----"
+    # A token starts a word: ask-ai-... or task-4-... in prose is not an sk- key.
+    r"|\b(?:gh[pousr]_|github_pat_|glpat-|sk-(?:proj-)?)[\w-]{18,}"
+    r"|\bAKIA[A-Z0-9]{16}|https?://[^\s/]+:[^\s/]+@|\bxox[baprs]-[\w-]{14,}"
     r"|(?im:^\s*(?:password|api[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*['\x22]?[\w/+.-]{12,})"
 )
 _PRIVATE = {

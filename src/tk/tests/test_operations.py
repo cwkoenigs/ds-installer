@@ -262,6 +262,26 @@ class Operations(unittest.TestCase):
         self.assertEqual(knowledge.published(self.root), base)
         self.assertEqual(git(self.root, "branch", "--list", "curate/*"), "")
 
+    def test_secret_shapes_inside_ordinary_words_are_not_secrets(self):
+        import safety
+
+        for prose in (
+            "Run the " + "ask-ai-integration-tests-for-inventory job.",
+            "See phase-14-ta" + "sk-4-notes-on-the-release-plan.",
+            "Use mask-" + "x" * 30 + " and the khp_" + "y" * 30 + " fixture.",
+        ):
+            self.assertEqual(safety.screen(prose, "doc"), prose)
+        for secret in (
+            "sk-" + "a" * 24,
+            "sk-proj-" + "b" * 24,
+            "gh" + "p_" + "c" * 36,
+            "AKIA" + "D" * 16,
+            "xoxb-" + "e" * 20,
+        ):
+            for text in (secret, "key=" + secret, "(" + secret + ")", "token: " + secret + "."):
+                with self.assertRaisesRegex(ValueError, "suspected secret"):
+                    safety.screen(text, "doc")
+
     def test_active_markup_does_not_survive(self):
         raw = '# Security\n\n<script>test</script> ![tracking](https://example.invalid) [run](javascript:alert(0))\n\n--8<-- "outside"'
         body = curate.record("qa:docs/payload.md", raw)["body"]
