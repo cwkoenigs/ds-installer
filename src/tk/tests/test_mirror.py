@@ -168,6 +168,21 @@ class Mirror(unittest.TestCase):
         self.assertIn("[G](#l18)", text)
         self.assertEqual(mirror.code_lines(text.split("\n")).count("open"), 1)
 
+    def test_emphasis_line_breaks_and_an_unclosed_block(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        k.dump(
+            repo / "README.md",
+            "# Project\n\n[I](#installation) [S](#snake_case)\n\n## _Installation_\n\n## snake_case\n\n"
+            "First line  \nSecond\\\nThird\n\n```sh\nnpm ci\n",
+        )
+        mirror.write(self.root, self.docs)
+        home = (self.docs / "project/churn-model/index.md").read_text()
+        self.assertIn("[I](#l5)", home)
+        self.assertIn("[S](#l7)", home)
+        self.assertIn('First line <a id="l9"></a>  \n', home)
+        self.assertIn('Second <a id="l10"></a>\\\n', home)
+        self.assertIn("\n```\nnpm ci\n\n```\n\n---\n\n## Documents in this repository", home)
+
     @unittest.skipUnless(shutil.which("zensical"), "needs site renderer")
     def test_local_sites_are_private(self):
         sites = self.root / ".sites"

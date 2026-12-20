@@ -106,6 +106,8 @@ def headings(raw, rel):
                 text = line.strip()
         if text is not None:
             text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+            # Underscores that mark emphasis are not part of the name; those inside a word are.
+            text = re.sub(r"(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])", "", text)
             name = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
             # As GitHub does: a repeated name takes the next number no earlier heading holds.
             unique = name
@@ -220,9 +222,15 @@ def render(raw, rel, paths, anchors=None):
                 and not line.startswith(("    ", "\t"))
                 and not re.fullmatch(r"([-*_=])\1{2,}", bare.replace(" ", ""))
             ):
-                line += f' <a id="l{n}"></a>'
+                # Two trailing spaces or a backslash break the line; the anchor goes before them.
+                end = re.search(r"( {2,}|\\)$", line)
+                cut = end.start() if end else len(line)
+                line = f'{line[:cut]} <a id="l{n}"></a>{line[cut:]}'
                 marks.append(n)
         out.append(line)
+    if kinds and kinds[-1] in ("open", "body"):
+        # A block left open at the end of the file is closed, so what follows the document is not code.
+        out.append(fence[max(fence)])
     text = "\n".join(out).strip("\n")
     text = re.sub(mark + r"T(\d+)E", lambda m: "&#96;" * int(m[1]), text)
     text = re.sub(
