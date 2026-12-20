@@ -26,10 +26,11 @@ class Mirror(unittest.TestCase):
         )
         k.dump(
             repo / "docs/adr/0001-boost.md",
-            "# 1. Use gradient boosting\n\nStatus: Accepted\n\nSee [the runbook](../runbook.md#steps).\n",
+            "# 1. Use gradient boosting\n\nStatus: Accepted\n\nSee [the runbook](../runbook.md#steps)"
+            " and [owners](../../README.md#owners).\n",
         )
         k.dump(repo / "docs/runbook.md", "# Runbook\n\n```\n[not a link](../README.md)\n```\n")
-        k.dump(repo / work.RECEIPT, {"kind": "repository", "revision": "b" * 40, "branch": "main"})
+        k.dump(repo / work.RECEIPT, {"kind": "repository", "revision": "b" * 40, "branch": "main", "files": {}})
         self.docs = self.root.parent / "out"
 
     def test_a_project_is_its_readme_then_its_documents(self):
@@ -65,9 +66,52 @@ class Mirror(unittest.TestCase):
         self.assertIn("[Member churn model](../../index.md)", adr)
         self.assertIn('Status: Accepted <a id="l3"></a>', adr)
         self.assertIn("[the runbook](../runbook.md)", adr)
+        self.assertIn("[owners](../../index.md#l5)", adr)
         runbook = (self.docs / "project/churn-model/docs/runbook.md").read_text()
         self.assertNotIn("](../README.md)", runbook)
         self.assertNotIn("TKLINK", runbook)
+
+    def test_links_between_documents_survive_in_every_form(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        k.dump(repo / "docs/My Guide.md", "# Guide\n\n## Steps\n\nDo it.\n")
+        k.dump(repo / "docs/spec.md", "# Spec in Markdown\n\nText.\n")
+        k.dump(repo / "docs/spec.rst", "Spec in reST\n============\n\nTKL0E --8<-- x\n")
+        k.dump(
+            repo / "docs/links.md",
+            "# Links\n\n## Local part\n\n[Here](#local-part) [gone](#nope) [guide](My%20Guide.md#steps)"
+            " [stale](My%20Guide.md#nope) and [Runbook][rb] and [rb].\n\n"
+            "Literal TKLINK0END and [unknown][nope].\n\n```\nTKLINK0END [guide](My%20Guide.md)\n```\n\n"
+            "[rb]: runbook.md\n",
+        )
+        menu, _, problems = mirror.write(self.root, self.docs)
+        self.assertFalse(problems)
+        base = self.docs / "project/churn-model/docs"
+        text = (base / "links.md").read_text()
+        self.assertIn("[Here](#l3)", text)
+        self.assertIn("## Local part <a id=\"l3\"></a>", text)
+        self.assertIn(" gone ", text)
+        self.assertIn("[guide](My%20Guide.md#l3)", text)
+        self.assertIn("[stale](My%20Guide.md)", text)
+        self.assertIn("[Runbook](runbook.md)", text)
+        self.assertIn("[rb](runbook.md)", text)
+        self.assertNotIn("&#91;rb&#93;:", text)
+        self.assertEqual(text.count("TKLINK0END"), 2)
+        self.assertIn("unknown", text)
+        self.assertNotIn("](My%20Guide.md)\n```", text)
+        self.assertIn("Spec in Markdown", (base / "spec.md").read_text())
+        self.assertIn("============", (base / "spec.rst.md").read_text())
+        self.assertNotIn("--8<--", (base / "spec.rst.md").read_text())
+        flat = repr(menu)
+        self.assertIn("docs/spec.md'", flat)
+        self.assertIn("docs/spec.rst.md'", flat)
+
+    def test_snapshots_saved_for_another_wiki_are_not_shown(self):
+        marker = self.root / work.INPUT / "churn-model-0123456789ab" / work.RECEIPT
+        k.dump(marker, {"kind": "repository", "files": {}, "audience": "another-wiki"})
+        menu, listing, problems = mirror.write(self.root, self.docs)
+        self.assertEqual((menu, listing), ([], []))
+        self.assertIn("belong to another wiki", problems[0])
+        self.assertFalse((self.docs / "project").exists())
 
     def test_loose_documents_are_not_a_project(self):
         shutil.rmtree(self.root / work.INPUT / "churn-model-0123456789ab")
@@ -76,7 +120,7 @@ class Mirror(unittest.TestCase):
 
     def test_the_stamp_changes_when_a_repository_is_refreshed(self):
         before = mirror.stamp(self.root)
-        k.dump(self.root / work.INPUT / "other-0123456789ab" / work.RECEIPT, {"kind": "repository"})
+        k.dump(self.root / work.INPUT / "other-0123456789ab" / work.RECEIPT, {"kind": "repository", "files": {}})
         self.assertNotEqual(before, mirror.stamp(self.root))
 
     @unittest.skipUnless(shutil.which("zensical"), "needs site renderer")

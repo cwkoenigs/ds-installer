@@ -6,14 +6,18 @@ The project's own files are the content. Nothing here is drafted, reviewed or ac
 import hashlib
 import posixpath
 import re
+import secrets
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
+import ingest
 import work
 from safety import safe_text
 
 FOLDERS = {"adr": "Decision records", "adrs": "Decision records", "decisions": "Decision records"}
 LINK = re.compile(r"(!?)\[([^\]\n]*)\]\(([^)\n]*)\)")
+REFERENCE = re.compile(r"(?<!!)\[([^\]\n]+)\](?:\[([^\]\n]*)\])?(?![\[(:])")
+DEFINITION = re.compile(r" {0,3}\[([^\]\n]+)\]:\s*(\S+)(?:\s+.*)?")
 FENCE = ("```", "~~~", "&#126;&#126;&#126;")
 
 
@@ -33,32 +37,109 @@ def page(rel):
     return re.sub(r"(?i)\.(markdown|rst|txt)$", ".md", rel)
 
 
-def render(raw, rel, files):
-    """A document's Markdown, screened, with its links to the project's other documents kept.
+def pages(rels):
+    """One output path per document. Two that would share a path (spec.md, spec.rst) stay apart."""
+    paths, used = {}, set()
+    for rel in sorted(rels, key=lambda r: (r != "README.md", not r.lower().endswith(".md"), r)):
+        path = page(rel)
+        if path.lower() in used:
+            path = rel + ".md"
+        used.add(path.lower())
+        paths[rel] = path
+    return paths
 
-    The title line is dropped (the page supplies it), other top headings move down one level,
-    and each prose line gets an anchor named for its source line number.
+
+def headings(raw, rel):
+    """Where each heading of a Markdown document lands: its GitHub-style anchor name to a line anchor.
+
+    Links use these line anchors, which this module writes itself, so a link never depends on how
+    the site names headings. The title line maps to the top of the page.
     """
+    found, seen, fence, first = {}, {}, False, True
     if not rel.lower().endswith((".md", ".markdown")):
-        return "```text\n" + raw.replace("```", "'''").strip("\n") + "\n```", []
-    links, kept, fence = [], [], False
-
-    def keep(match):
-        image, label, target = match.groups()
-        path = target.strip().partition("#")[0].partition(" ")[0]
-        if image or not path or path.startswith("/") or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
-            return match[0]
-        dest = posixpath.normpath(posixpath.join(posixpath.dirname(rel), path))
-        if dest not in files:
-            return match[0]
-        url = posixpath.relpath(page(dest), posixpath.dirname(page(rel)) or ".")
-        links.append((label, quote(url)))
-        return f"TKLINK{len(links) - 1}END"
-
-    for line in raw.replace("\r\n", "\n").split("\n"):
+        return found
+    for n, line in enumerate(raw.replace("\r\n", "\n").split("\n"), 1):
         if line.strip().startswith(FENCE[:2]):
             fence = not fence
-        kept.append(line if fence else LINK.sub(keep, line))
+            first = False
+            continue
+        match = not fence and re.fullmatch(r" {0,3}(#{1,6})\s+(.*?)\s*#*\s*", line)
+        if match:
+            text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", match[2])
+            name = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+            count = seen.get(name, 0)
+            seen[name] = count + 1
+            title = first and match[1] == "#" and not line.startswith(" ")
+            found[name + (f"-{count}" if count else "")] = "" if title else f"#l{n}"
+        if line.strip():
+            first = False
+    return found
+
+
+def render(raw, rel, paths, anchors=None):
+    """A document's Markdown, screened, with its links to the project's other documents kept.
+
+    paths maps each of the project's documents to its page, anchors each document to its
+    headings (see headings). The title line is dropped (the page
+    supplies it), other top headings move down one level, and each prose line gets an anchor
+    named for its source line number.
+    """
+    if not rel.lower().endswith((".md", ".markdown")):
+        return "```text\n" + raw.replace("```", "'''").replace("--8<--", "--8< --").strip("\n") + "\n```", []
+    # A marker no document contains, so source text can never be mistaken for a kept link.
+    mark = "TK" + secrets.token_hex(8)
+    while mark in raw:
+        mark = "TK" + secrets.token_hex(8)
+    links = []
+
+    def target(label, destination):
+        """The page link for a destination inside this project, or None to leave the text alone."""
+        path, _, fragment = destination.strip().partition(" ")[0].strip("<>").partition("#")
+        if path.startswith("/") or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", path):
+            return None
+        dest = posixpath.normpath(posixpath.join(posixpath.dirname(rel), unquote(path))) if path else rel
+        if dest not in paths:
+            return None
+        # A section link opens that heading's line. One that names no heading opens the document.
+        section = (anchors or {}).get(dest, {}).get(unquote(fragment).lower(), "") if fragment else ""
+        if not path and not section:
+            return None
+        url = quote(posixpath.relpath(paths[dest], posixpath.dirname(paths[rel]) or ".")) if path else ""
+        url += section
+        links.append((label, url))
+        return f"{mark}L{len(links) - 1}E"
+
+    def inline(match):
+        image, label, destination = match.groups()
+        return (not image and target(label, destination)) or match[0]
+
+    lines = raw.replace("\r\n", "\n").split("\n")
+    prose, fence = [], False
+    for line in lines:
+        if line.strip().startswith(FENCE[:2]):
+            fence = not fence
+        prose.append(not fence and not line.strip().startswith(FENCE[:2]) and not line.startswith(("    ", "\t")))
+    # Reference-style links: [text][label] with "[label]: destination" on a line of its own.
+    defined = {}
+    for n, line in enumerate(lines):
+        match = prose[n] and DEFINITION.fullmatch(line)
+        if match:
+            defined.setdefault(" ".join(match[1].lower().split()), (n, match[2]))
+
+    def reference(match):
+        label = match[1]
+        found = defined.get(" ".join((match[2] or label).lower().split()))
+        return (found and target(label, found[1])) or match[0]
+
+    kept = []
+    for n, line in enumerate(lines):
+        if prose[n] and not DEFINITION.fullmatch(line):
+            line = REFERENCE.sub(reference, LINK.sub(inline, line))
+        kept.append(line)
+    for n, destination in defined.values():
+        if target("", destination):
+            links.pop()
+            kept[n] = ""
     out, marks, fence, titled = [], [], False, False
     for n, line in enumerate(safe_text("\n".join(kept), strip=False).split("\n"), 1):
         bare = line.strip()
@@ -81,7 +162,7 @@ def render(raw, rel, files):
         out.append(line)
     text = "\n".join(out).strip("\n")
     text = re.sub(
-        r"TKLINK(\d+)END", lambda m: f"[{safe_text(links[int(m[1])][0])}]({links[int(m[1])][1]})", text
+        mark + r"L(\d+)E", lambda m: f"[{safe_text(links[int(m[1])][0])}]({links[int(m[1])][1]})", text
     )
     return text, marks
 
@@ -99,7 +180,7 @@ def label(folder):
     return FOLDERS.get(folder.lower(), folder.replace("-", " ").replace("_", " ").capitalize())
 
 
-def tree(titles, base):
+def tree(titles, base, paths):
     """The menu follows the repository's folders: a folder's documents, then its subfolders."""
     top = {"files": [], "dirs": {}}
     for rel in sorted(titles):
@@ -110,7 +191,7 @@ def tree(titles, base):
         node["files"].append(rel)
 
     def entries(node):
-        rows = [{titles[rel]: f"{base}/{page(rel)}"} for rel in node["files"]]
+        rows = [{titles[rel]: f"{base}/{paths[rel]}"} for rel in node["files"]]
         return rows + [{label(name): entries(child)} for name, child in sorted(node["dirs"].items())]
 
     return entries(top)
@@ -118,6 +199,11 @@ def tree(titles, base):
 
 def write(root, docs):
     """Write every project's pages under docs/project/. Returns the menu, the home list and problems."""
+    try:
+        # Snapshots saved for another wiki's audience are never shown here.
+        ingest.audience(root)
+    except ValueError as exc:
+        return [], [], [str(exc)]
     sources, _ = work.inventory(root)
     menu, listing, problems, used = [], [], [], set()
     found = work.projects(root, sources)
@@ -129,11 +215,14 @@ def write(root, docs):
         if project["readme"]:
             rels["README.md"] = project["readme"]
         origin = " at ".join(x for x in (project["branch"], project["revision"][:12]) if x)
+        paths = pages(rels)
         try:
-            pages = {}
-            for rel, ident in rels.items():
-                raw = (root / work.INPUT / sources[ident]).read_text(encoding="utf-8-sig", errors="replace")
-                pages[rel] = render(raw, rel, rels)[0]
+            texts = {
+                rel: (root / work.INPUT / sources[ident]).read_text(encoding="utf-8-sig", errors="replace")
+                for rel, ident in rels.items()
+            }
+            anchors = {rel: headings(raw, rel) for rel, raw in texts.items()}
+            bodies = {rel: render(raw, rel, paths, anchors)[0] for rel, raw in texts.items()}
         except (OSError, ValueError) as exc:
             problems.append(f"{project['name']}: {exc}")
             continue
@@ -143,27 +232,27 @@ def write(root, docs):
             groups.setdefault(group(rel), []).append(rel)
         index = []
         for heading, items in sorted(groups.items(), key=lambda pair: (pair[0] != "", pair[0].lower())):
-            rows = "\n".join(f"- [{work.display(titles[rel])}]({quote(page(rel))})" for rel in items)
+            rows = "\n".join(f"- [{work.display(titles[rel])}]({quote(paths[rel])})" for rel in items)
             index.append((f"### {heading}\n\n" if heading else "") + rows)
         provenance = f'<div class="revision">{work.display(project["name"])}{" · " + work.display(origin) if origin else ""}'
         home = [
             provenance + " · README.md</div>",
             f"# {work.display(project['title'])}",
-            pages.get("README.md") or "This repository has no README.md.",
+            bodies.get("README.md") or "This repository has no README.md.",
         ]
         if index:
             home += ["---", "## Documents in this repository", *index]
         work.k.dump(docs / base / "index.md", "\n\n".join(home) + "\n")
         for rel, title in titles.items():
-            up = posixpath.relpath("index.md", posixpath.dirname(page(rel)) or ".")
+            up = posixpath.relpath("index.md", posixpath.dirname(paths[rel]) or ".")
             body = [
                 f"{provenance} · {work.display(rel)}</div>",
                 f"# {work.display(title)}",
                 f"[{work.display(project['title'])}]({quote(up)})",
-                pages[rel] or "This document is empty.",
+                bodies[rel] or "This document is empty.",
             ]
-            work.k.dump(docs / base / page(rel), "\n\n".join(body) + "\n")
-        menu.append({project["title"]: [{"README": f"{base}/index.md"}, *tree(titles, base)]})
+            work.k.dump(docs / base / paths[rel], "\n\n".join(body) + "\n")
+        menu.append({project["title"]: [{"README": f"{base}/index.md"}, *tree(titles, base, paths)]})
         count = len(titles)
         listing.append(
             f"- [{work.display(project['title'])}]({base}/index.md) · README"
