@@ -160,6 +160,9 @@ def build(local=False, output=None, *, ref=None):
         nav[1]["Knowledge"].append({"Project sources": directory_path})
     output = output or ROOT / "public"
     output.parent.mkdir(parents=True, exist_ok=True)
+    if local and output.parent.name == ".sites" and not output.parent.is_symlink():
+        # Local sites and the kept recovery build can hold private project pages.
+        os.chmod(output.parent, 0o700)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp)
         docs = work / "docs"

@@ -148,6 +148,43 @@ class Mirror(unittest.TestCase):
         self.assertIn("\n## Not a heading\n", text)
         self.assertNotIn("[N](", text)
 
+    def test_screening_does_not_move_code_block_edges(self):
+        repo = self.root / work.INPUT / "churn-model-0123456789ab"
+        k.dump(
+            repo / "docs/runbook.md",
+            "# Runbook\n\n~~~sh\n```not closing\n## In tilde block\n~~~\n\n```inline``` start of a line\n\n"
+            "## After\n\n[A](#after) [F](#foo-1) [G](#foo-2)\n\n## Foo\n\n## Foo-1\n\n## Foo\n",
+        )
+        mirror.write(self.root, self.docs)
+        text = (self.docs / "project/churn-model/docs/runbook.md").read_text()
+        lines = text.split("\n")
+        start = lines.index("````")
+        self.assertEqual(lines[start + 3], "````")
+        self.assertEqual(lines[start + 2], "## In tilde block")
+        self.assertIn("&#96;&#96;&#96;inline", text)
+        self.assertIn('## After <a id="l10"></a>', text)
+        self.assertIn("[A](#l10)", text)
+        self.assertIn("[F](#l16)", text)
+        self.assertIn("[G](#l18)", text)
+        self.assertEqual(mirror.code_lines(text.split("\n")).count("open"), 1)
+
+    @unittest.skipUnless(shutil.which("zensical"), "needs site renderer")
+    def test_local_sites_are_private(self):
+        sites = self.root / ".sites"
+        sites.mkdir(mode=0o755, exist_ok=True)
+        os.chmod(sites, 0o755)
+        for name in ("record.md", "DEPLOY.md", "OPERATIONS.md", ".gitignore"):
+            shutil.copy2(k.CODE / name, self.root / name)
+        commit(self.root, "Add the wiki's own pages")
+        code = "import sys; from pathlib import Path; import portal; portal.build(True, Path(sys.argv[1]), ref=sys.argv[2])"
+        p = subprocess.run(
+            [sys.executable, "-B", "-c", code, sites / "current", k.git(self.root, "rev-parse", "HEAD")],
+            cwd=k.CODE, env={**os.environ, "TK_READER_WORKSPACE": str(self.root)},
+            capture_output=True, text=True, timeout=120,
+        )
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        self.assertEqual(sites.stat().st_mode & 0o777, 0o700)
+
     def test_a_saved_copy_edited_to_hold_a_secret_is_not_shown(self):
         repo = self.root / work.INPUT / "churn-model-0123456789ab"
         (repo / "docs/runbook.md").write_text("# Runbook\n\npassword = hunter2hunter2hunter2\n")

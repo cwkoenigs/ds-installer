@@ -58,25 +58,30 @@ def pages(rels):
     return paths
 
 
-def outside_code(lines):
-    """For each line, whether it is outside a fenced code block (and is not a fence line itself).
+def code_lines(lines):
+    """Each line's part in a fenced code block: "open", "body" or "close", or "" outside one.
 
     A block closes only on a fence of the same character at least as long as the one that opened
     it, so a four-backtick block can show a three-backtick example.
     """
-    flags, opened = [], None
+    kinds, opened = [], None
     for line in lines:
         match = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
         if opened:
-            if match and match[1][0] == opened[0] and len(match[1]) >= len(opened) and not match[2].strip():
-                opened = None
-            flags.append(False)
+            closing = match and match[1][0] == opened[0] and len(match[1]) >= len(opened) and not match[2].strip()
+            kinds.append("close" if closing else "body")
+            opened = None if closing else opened
         elif match and not (match[1][0] == "`" and "`" in match[2]):
             opened = match[1]
-            flags.append(False)
+            kinds.append("open")
         else:
-            flags.append(True)
-    return flags
+            kinds.append("")
+    return kinds
+
+
+def outside_code(lines):
+    """For each line, whether it is outside a fenced code block (and is not a fence line itself)."""
+    return [not kind for kind in code_lines(lines)]
 
 
 def headings(raw, rel):
@@ -102,9 +107,12 @@ def headings(raw, rel):
         if text is not None:
             text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
             name = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
-            count = seen.get(name, 0)
-            seen[name] = count + 1
-            found[name + (f"-{count}" if count else "")] = f"#l{n}"
+            # As GitHub does: a repeated name takes the next number no earlier heading holds.
+            unique = name
+            while unique in found:
+                seen[name] = seen.get(name, 0) + 1
+                unique = f"{name}-{seen[name]}"
+            found[unique] = f"#l{n}"
     return found
 
 
@@ -151,7 +159,8 @@ def render(raw, rel, paths, anchors=None):
         return (not image and target(label, destination)) or match[0]
 
     lines = raw.replace("\r\n", "\n").split("\n")
-    text_line = outside_code(lines)
+    kinds = code_lines(lines)
+    text_line = [not kind for kind in kinds]
     prose = [flag and not line.startswith(("    ", "\t")) for flag, line in zip(text_line, lines)]
     # Reference-style links: [text][label] with "[label]: destination" on a line of its own.
     defined = {}
@@ -169,6 +178,10 @@ def render(raw, rel, paths, anchors=None):
     for n, line in enumerate(lines):
         if prose[n] and not DEFINITION.fullmatch(line):
             line = REFERENCE.sub(reference, LINK.sub(inline, line))
+            # Text that starts with backticks is not a fence; keep screening from making it one.
+            ticks = re.match(r"( {0,3})(`{3,})", line)
+            if ticks:
+                line = f"{ticks[1]}{mark}T{len(ticks[2])}E{line[ticks.end():]}"
         kept.append(line)
     for n, destination in defined.values():
         if target("", destination):
@@ -176,9 +189,22 @@ def render(raw, rel, paths, anchors=None):
             kept[n] = ""
     out, marks, titled = [], [], False
     # Screening keeps the line count, so the same lines are code before and after it.
-    for n, line in enumerate(safe_text("\n".join(kept), strip=False).split("\n"), 1):
+    screened = safe_text("\n".join(kept), strip=False).split("\n")
+    # Screening rewrites fence lines, so each block gets a plain backtick fence longer than
+    # anything inside it. Its edges then stay where code_lines found them.
+    fence = {}
+    for n, kind in enumerate(kinds):
+        if kind == "open":
+            end = next((m for m in range(n + 1, len(kinds)) if kinds[m] != "body"), len(kinds))
+            runs = [len(run) for line in screened[n + 1 : end] for run in re.findall(r"`+", line)]
+            fence[n] = re.match(r" {0,3}", lines[n])[0] + "`" * (max([2, *runs]) + 1)
+            if end < len(kinds):
+                fence[end] = fence[n]
+    for n, line in enumerate(screened, 1):
         bare = line.strip()
-        if text_line[n - 1]:
+        if n - 1 in fence:
+            line = fence[n - 1]
+        elif text_line[n - 1]:
             if line.startswith("# "):
                 if not titled and not any(x.strip() for x in out):
                     # The page supplies the title. Its line anchor stays, for links to it.
@@ -198,6 +224,7 @@ def render(raw, rel, paths, anchors=None):
                 marks.append(n)
         out.append(line)
     text = "\n".join(out).strip("\n")
+    text = re.sub(mark + r"T(\d+)E", lambda m: "&#96;" * int(m[1]), text)
     text = re.sub(
         mark + r"L(\d+)E", lambda m: f"[{safe_text(links[int(m[1])][0])}]({links[int(m[1])][1]})", text
     )
