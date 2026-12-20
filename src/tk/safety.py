@@ -51,8 +51,11 @@ def screen(text, key, limit=524288):
     return text
 
 
-def safe_text(text):
-    """Keep headings/lists and code formatting, remove active links, HTML, embeds and includes."""
+def safe_text(text, strip=True):
+    """Keep headings/lists and code formatting, remove active links, HTML, embeds and includes.
+
+    Every rule works within a line, so strip=False keeps the line count for line anchors.
+    """
     text = re.sub(r"!?\[([^\]\n]*)\]\([^)\n]*\)", r"\1", text)
     text = html.escape(text, quote=False)
     for old, new in [
@@ -63,7 +66,8 @@ def safe_text(text):
         ("~~~", "&#126;&#126;&#126;"),
     ]:
         text = text.replace(old, new)
-    return re.sub(r"(?m)^(\s*```+).*?$", r"\1", text).strip()
+    text = re.sub(r"(?m)^(\s*```+).*?$", r"\1", text)
+    return text.strip() if strip else text
 
 
 def safe_origin(value, *, path=False):

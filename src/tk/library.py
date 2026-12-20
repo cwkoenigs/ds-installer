@@ -288,3 +288,32 @@ def stage(root, base, selected, submit=False):
         write,
         submit,
     )
+
+
+def mark_lines(text, first=1):
+    """Anchor each line of already screened text; first is the source line number of its first line."""
+    out, marks, fence = [], [], False
+    for n, line in enumerate(text.split("\n"), first):
+        bare = line.strip()
+        if bare.startswith(("```", "&#126;&#126;&#126;")):
+            fence = not fence
+        elif (
+            bare
+            and not fence
+            and not bare.startswith("|")
+            and not line.startswith(("    ", "\t"))
+            and not re.fullmatch(r"([-*_=])\1{2,}", bare.replace(" ", ""))
+        ):
+            line += f' <a id="l{n}"></a>'
+            marks.append(n)
+        out.append(line)
+    return "\n".join(out).strip("\n"), marks
+
+
+def landing(marks, location):
+    """The anchor for a citation locator such as "line 12": that line or the nearest one above."""
+    found = re.fullmatch(r"line (\d+)", location.strip())
+    if not found:
+        return ""
+    before = [m for m in marks if m <= int(found[1])]
+    return f"#l{before[-1]}" if before else ""
