@@ -172,7 +172,7 @@ print("Here are the pages:\\n```json\\n" + {REPLY!r} + "\\n```")
         # Once the README went out with its project's documents, a later batch does not resend it.
         with self.assertRaises(drafting.Exhausted):
             drafting.evidence(self.root, snapshot, skip=set(keys))
-        home = work.project_home(self.root, project, snapshot["sources"], {}, [])
+        home, marks = work.project_home(self.root, project, snapshot["sources"], {}, [])
         self.assertTrue(home.startswith("# Member churn model\n"))
         self.assertIn("Scores members monthly.", home)
         self.assertIn("\n## Owners", home)
@@ -181,6 +181,8 @@ print("Here are the pages:\\n```json\\n" + {REPLY!r} + "\\n```")
         self.assertIn("## Decision records", home)
         self.assertIn("Use gradient boosting", home)
         self.assertIn("not yet drafted", home)
+        self.assertIn("(../project/churn-model-0123456789ab/docs/adr/0001-use-boosting.md)", home)
+        self.assertIn(3, marks)
         self.assertIn("main at aaaaaaaaaaaa", home)
 
     def test_bad_claims_and_changed_sources_leave_no_partial_pages(self):

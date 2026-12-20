@@ -188,7 +188,8 @@ def role(name, projects):
         return "document"
     if rel == "README.md":
         return "project README, shown whole as the project home page"
-    return "decision record" if work.DECISION_RECORD.search(rel) else "project document"
+    record = work.DECISION_RECORD.search(rel) and "template" not in rel.rsplit("/", 1)[-1].lower()
+    return "decision record" if record else "project document"
 
 
 def evidence(root, snapshot, skip=frozenset()):

@@ -288,12 +288,15 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    if Cortex isn't installed. **Draft with…** in the preview drafts any
    sources added since. Each ingested repository is a project whose home
    page is its own README, followed by its decision records (ADRs) and other
-   documents, each linked to the pages drafted from it. Conflicts between
-   sources are under **Open questions**.
+   documents. Each document is a page of its own, shown whole, and every
+   citation opens it at the cited line. Conflicts between sources are under
+   **Open questions**.
 3. When the draft reads well, a maintainer in a current wiki checkout can
    run `tk preview --check` and use the printed `tk preview --stage` command.
-   It stages the drafted pages and each project's README home page, which
-   links to the pages drafted from that project.
+   It stages the drafted pages, each project's README home page and the
+   project's documents in full. On the shared wiki, citations open the
+   document at the cited line. Publishing makes those documents readable
+   by everyone with access to the wiki.
    Review the branch before sharing it through your normal Git review. This
    is the one human check: nothing is published before it.
 

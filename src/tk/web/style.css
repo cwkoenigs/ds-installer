@@ -157,3 +157,11 @@ body[data-md-color-scheme=slate]{
 #draft-action p {margin:.65rem 0 0;color:var(--quiet);font-size:.74rem;line-height:1.55}
 #draft-action [role=status] {color:var(--ink);font-weight:600}
 #draft-action [role=status]:empty {display:none}
+
+/* A citation link lands on its source line: keep it clear of the header and mark the passage. */
+a[id^="l"]:empty { scroll-margin-top: 6rem; }
+:is(p, li, h2, h3, h4, h5, h6):has(> a[id^="l"]:target) {
+  background: color-mix(in srgb, var(--md-accent-fg-color, #f5b301) 18%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-accent-fg-color, #f5b301) 18%, transparent);
+}

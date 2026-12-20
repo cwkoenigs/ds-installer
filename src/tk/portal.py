@@ -115,6 +115,24 @@ def build(local=False, output=None, *, ref=None):
     ]
     if local and not knowledge.READER:
         nav[-1]["Administration"].extend([{"Deploy to your team": "deploy.md"}, {"Recovery": "operations.md"}])
+    # A project's own README and documents record their source ID; citations open them at the line.
+    homes = {r["project"]: key for key, r in refs.items() if r.get("home") and isinstance(r.get("project"), str)}
+    anchored, by_ident = {}, {}
+    for key, r in refs.items():
+        if isinstance(r.get("ident"), str) and isinstance(r.get("line"), int):
+            anchored[key] = library.mark_lines(r["body"], r["line"])
+            by_ident[r["ident"]] = key
+
+    def cited(body):
+        def link(match):
+            ident, label = match[1], match[2]
+            if ident not in by_ident:
+                return f"&#91;{label}&#93;"
+            location = label.rpartition(", ")[2]
+            return f"[{label}]({by_ident[ident]}.md{library.landing(anchored[by_ident[ident]][1], location)})"
+
+        return re.sub(r"&#91;(D[a-f0-9]{12}): ([^\n]*?)&#93;", link, body)
+
     categories = {}
     for key, r in sorted(refs.items(), key=lambda pair: pair[1]["title"].lower()):
         category = {
@@ -125,6 +143,9 @@ def build(local=False, output=None, *, ref=None):
         }.get(r["kind"], "Practices and guides")
         if r["document"].startswith("adr/"):
             category = "Project decisions"
+        if key in anchored and not r.get("home"):
+            home = homes.get(r.get("project"))
+            category = "Documents · " + (refs[home]["title"] if home else "projects")
         categories.setdefault(category, []).append({r["title"]: f"library/{key}.md"})
     nav.insert(
         2,
@@ -177,10 +198,19 @@ def build(local=False, output=None, *, ref=None):
             catalog += f"\n- [{r['title']}]({key}.md) · {r['source']} · {note}"
             raw = f"# {r['title']}\n\n**Reference only** · Source status: {note} · Version: {r.get('version') or 'not specified'}\n\n"
             project = r.get("project")
-            home = next((x for x, h in refs.items() if h.get("home") and h.get("project") == project), None)
+            home = homes.get(project)
             if r["source"] == "work-documents" and r.get("home"):
                 raw += f"Project home · the {r['document'].split('/')[0]} repository's README"
                 raw += f" at `{r['revision'][:12]}`\n\n"
+            elif r["source"] == "work-documents" and key in anchored:
+                users = sorted(
+                    (h["title"], x) for x, h in refs.items()
+                    if x not in anchored and f"&#91;{r['ident']}: " in h["body"]
+                )
+                raw += f"{str(r.get('role') or 'document').capitalize()} · `{r['document']}` at `{r['revision'][:12]}`"
+                raw += f" · [{refs[home]['title']}]({home}.md)" if home else ""
+                raw += (" · Drafted as " + " · ".join(f"[{t}]({x}.md)" for t, x in users)) if users else ""
+                raw += "\n\n"
             elif r["source"] == "work-documents":
                 raw += f"Reviewed document summary · {r['kind']}"
                 raw += f" · from [{refs[home]['title']}]({home}.md)\n\n" if project and home else "\n\n"
@@ -191,20 +221,26 @@ def build(local=False, output=None, *, ref=None):
             if library.INACTIVE.intersection(issues[key]):
                 raw += "Archived reference. Consult the original history, not this entry, for past behavior.\n"
             else:
-                body = r["body"]
+                body = anchored[key][0] if key in anchored else r["body"]
                 if r["source"] == "work-documents":
-                    body = re.sub(r"&#91;D[a-f0-9]{12}: ", "&#91;", body)
+                    body = cited(body)
                 raw += body + "\n"
                 if r.get("home"):
-                    # The README is the project's own words; link what the team drafted from its other documents.
+                    # The README is the project's own words; then its documents, then what the team drafted.
                     mine = sorted(
                         ((x, h) for x, h in refs.items() if h.get("project") == project and not h.get("home")),
-                        key=lambda pair: (pair[1]["kind"], pair[1]["title"].lower()),
+                        key=lambda pair: pair[1]["title"].lower(),
                     )
-                    if mine:
-                        raw += "\n## From this project's documents\n\n" + "\n".join(
-                            f"- [{h['title']}]({x}.md) · {h['kind']}" for x, h in mine
-                        ) + "\n"
+                    for heading, rows in (
+                        ("Decision records", [(x, h) for x, h in mine if h.get("role") == "decision record"]),
+                        ("Documents", [(x, h) for x, h in mine if x in anchored and h.get("role") != "decision record"]),
+                        ("Drafted pages", [(x, h) for x, h in mine if x not in anchored]),
+                    ):
+                        if rows:
+                            raw += f"\n## {heading}\n\n" + "\n".join(
+                                f"- [{h['title']}]({x}.md)" + ("" if x in anchored else f" · {h['kind']}")
+                                for x, h in rows
+                            ) + "\n"
             dump(docs / "library" / (key + ".md"), raw)
         if not refs:
             catalog += (
