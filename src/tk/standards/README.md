@@ -20,6 +20,8 @@ A team may also adopt a practice already approved by its source. Use `python3.12
 
 After the first review is merged, `python3.12 hub.py propose RULE-ID` prepares a separate adoption review. On hosted checkouts add `--submit` to either command to open a review. Require the verification job in branch protection. It checks eligibility, prevents direct acceptance, and requires a version increase when an adopted rule or its recipe changes. An unchanged standard remains authoritative even when an original changes; the standards page flags changed library evidence for an owner.
 
+A standard may also come from what most ingested projects decided. `tk propose TOPIC` drafts a candidate from the Applied decisions page onto a `proposal/<id>` branch. Its evidence is a count, `sources = ["applied:3-of-4"]`: the records behind it are private inputs, so none is cited and no check re-reads them. The count must be a majority of at least three projects. The reviewer is the only check on the wording.
+
 ## Evidence changes during review
 
 New project proposals pin the Git blob of each cited document. Re-check the
