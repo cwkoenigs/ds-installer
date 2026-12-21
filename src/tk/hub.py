@@ -14,6 +14,7 @@ import library
 from curate import edit, record
 from knowledge import (
     ROOT,
+    applied,
     check,
     config,
     dump,
@@ -80,6 +81,9 @@ def corroborated(refs, projects, topics, pins=None):
 
 def eligible(sources, data, references, pins=None):
     """One pinned source-approved practice OR independent project observations."""
+    if len(sources) == 1 and sources[0].startswith("applied:"):
+        # What most ingested projects decided. Their records are private, so only the count is cited.
+        return applied(sources[0]) is not None
     if len(sources) == 1 and sources[0].startswith("reference:"):
         parts = sources[0].split(":")
         if len(parts) != 3:

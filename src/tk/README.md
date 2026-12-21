@@ -105,6 +105,7 @@ tk open                       # team website or local Zensical
 tk curate                     # check a project's documents against each other
 tk decisions                  # compare what the ingested projects decided
 tk notes ~/code/my-project    # write its open findings into docs/team-findings/
+tk propose TOPIC             # draft a candidate as a proposed standard, on a review branch
 tk preview                    # separate private work-document preview
 ```
 
@@ -257,9 +258,16 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    committed or pushed, `tk ingest` never reads the folder back, and each run
    replaces what the last one wrote. Other projects are not named in it.
 
-These project pages and reports are local to this Mac for now. Drafting
-a proposed standard from a candidate is the next step;
-the design is in [docs/wiki-design.md](../../docs/wiki-design.md).
+6. Run **`tk propose TOPIC`** to draft a candidate as a proposed standard.
+   The model gets only what the agreeing projects decided on that topic, one
+   sentence each, and writes a title and a rule that names no project. The
+   draft goes to `standards/proposed/` on a review branch of the wiki,
+   `proposal/<id>`, citing only the count, such as `applied:3-of-4`. Nothing
+   is merged or accepted: edit the wording on the branch and merge it, then
+   adopt it in the separate review described in the standards README.
+
+These project pages and reports are local to this Mac. The design is in
+[docs/wiki-design.md](../../docs/wiki-design.md).
 
 ### Earlier workflow: model-drafted pages
 

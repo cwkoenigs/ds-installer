@@ -22,7 +22,7 @@ import work
 PAGE = "applied-decisions.md"
 NAME = "decisions"  # the report and its memory, beside the per-project checks
 RULES = 1  # raise when the instructions change, so saved topics and verdicts are settled again
-QUORUM = 3  # projects that must have decided a topic before most of them set a norm
+QUORUM = k.QUORUM
 ANSWERS = ("same", "different", "unrelated")
 STATUSES = ("current", "superseded", "draft")
 # The line that ties a project's decision record to the standard it departs from.
@@ -80,6 +80,15 @@ Give a verdict for every id.
 Cases (JSON):
 """
 
+
+PROPOSE = """You draft one team standard from what most of a team's projects decided on a topic.
+You get the topic and the decisions, one sentence each. Write a rule every project could follow:
+state what to do, in one to three plain sentences, in the imperative. Keep only what the decisions
+have in common. Name no project, person, system, file or path. Add nothing the decisions do not say.
+The title is a short instruction of at most eight words, with no full stop.
+Reply with JSON only: {"standards": [{"title": "...", "rule": "..."}]}
+
+"""
 
 def path(root, kind=""):
     return consistency.store(root) / f"{NAME}{kind}.json"
@@ -585,6 +594,69 @@ def candidates(topics):
     return [topic for topic in topics if topic["norm"] is not None and not topic["clause"]]
 
 
+def rule_id(topic):
+    """A standard's ID from its topic, so one topic is proposed once however the wording comes out."""
+    key = re.sub(r"[^a-z0-9]+", "-", topic.lower()).strip("-")[:60].strip("-")
+    return k.slug(key if key[:1].isalpha() else "topic-" + key)
+
+
+def proposal(reply, names):
+    """The drafted title and rule. Wording that names a project is refused, not repaired."""
+    try:
+        row = consistency.parse(reply, "standards")[0]
+        title, rule = consistency.plain(row.get("title"), 80), consistency.plain(row.get("rule"), 600)
+        title, rule = k.plain(title), k.plain(rule)
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+        raise ValueError("The model's reply could not be read. Nothing was proposed.") from None
+    text = (title + " " + rule).lower()
+    if any(re.search(r"(?<![a-z0-9])" + re.escape(name.lower()) + r"(?![a-z0-9])", text) for name in names if name):
+        raise ValueError("The drafted wording names a project. Nothing was proposed. Run it again.")
+    return title.lstrip("# ").rstrip("."), rule
+
+
+def propose(root, name=None, agent=None, key=None):
+    """Draft a proposed standard from a candidate, on a review branch of the wiki. Nothing is accepted."""
+    import hub
+
+    with consistency.session(root, agent) as (agent, executable):
+        sources, _ = work.inventory(root)
+        found = work.projects(root, sources)
+        report = load(root)
+        if report is None:
+            raise ValueError("Run tk decisions first.")
+        live = {ident for project in found.values() for ident, _, record, _ in project["docs"] if record}
+        topics, _, _ = current(report, live)
+        open_ = candidates(topics)
+        if not open_:
+            raise ValueError("No candidate standard. Run tk decisions; a candidate needs most of at least three projects to agree.")
+        wanted = [t for t in open_ if name and t["topic"].lower() == " ".join(name.split()).lower()]
+        if not wanted and (name or len(open_) > 1):
+            raise ValueError("Name one candidate: " + "; ".join(sorted(t["topic"] for t in open_)))
+        topic = (wanted or open_)[0]
+        key = k.slug(key) if key else rule_id(topic["topic"])
+        base = k.published(root)
+        branch = "proposal/" + key
+        if key in k.rules(root, base):
+            raise ValueError(f"A standard with the ID {key} already exists. Give another with --id.")
+        if k.git(root, "branch", "--list", branch):
+            raise ValueError(f"Already drafted on the branch {branch} of the wiki. Edit it there.")
+        agreeing = [row for row in topic["rows"] if row["answers"] == [topic["norm"]]]
+        source = f"applied:{len(agreeing)}-of-{len(topic['rows'])}"
+        if not k.applied(source):
+            raise ValueError("This topic no longer has a majority. Run tk decisions again.")
+        request = {"topic": topic["topic"], "decisions": [d["decision"] for row in agreeing for d in row["decisions"]]}
+        reply = drafting.invoke(agent, executable, PROPOSE + json.dumps(request, ensure_ascii=False), consistency.TIMEOUT)
+        names = [n for folder in report["projects"] for n in (report["projects"][folder], folder, folder.rsplit("-", 1)[0])]
+        title, rule = proposal(reply, names)
+        body = f'+++\nversion = 1\napplies_to = ["*"]\nsources = ["{source}"]\n+++\n\n# {title}\n\n{rule}\n'
+        from safety import screen
+
+        screen(body, key)
+        file = f"standards/proposed/{key}.md"
+        hub.branch(root, base, branch, "Propose: " + title, lambda target: k.dump(target / file, body), deterministic=False)
+        return {"id": key, "title": title, "rule": rule, "branch": branch, "file": file, "topic": topic["topic"], "agreeing": len(agreeing), "projects": len(topic["rows"]), "agent": agent}
+
+
 def held(report, live):
     """The exceptions on record, by standard, from records unchanged since the run."""
     by_clause = {}
@@ -708,7 +780,7 @@ def page(report, places, live):
     proposed = candidates(topics)
     if proposed:
         body.append("## Candidate standards")
-        body.append("Most projects decided these the same way and no standard covers them yet.")
+        body.append("Most projects decided these the same way and no standard covers them yet. `tk propose TOPIC` drafts one as a proposed standard on a review branch.")
         body.append(
             "\n".join(
                 f"- [{work.display(topic['topic'])}](#{topics.index(topic) + 1}): "

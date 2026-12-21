@@ -206,6 +206,22 @@ def slug(s):
     return s
 
 
+QUORUM = 3  # projects that must have decided a topic before most of them set a norm
+
+
+def applied(source):
+    """`applied:N-of-M`: N of M ingested projects decided a topic the same way. (N, M), or None.
+
+    The records behind the count are private inputs, so no path or blob is cited and no check
+    can re-read them. The count is what a reviewer sees; approving the wording is their decision.
+    """
+    match = re.fullmatch(r"applied:([1-9]\d{0,3})-of-([1-9]\d{0,3})", source)
+    if not match:
+        return None
+    count, total = int(match[1]), int(match[2])
+    return (count, total) if total >= QUORUM and count <= total and count * 2 > total else None
+
+
 def plain(s):
     if (
         not isinstance(s, str)

@@ -47,6 +47,11 @@ The goal is to stop best practices drifting between projects' ADRs.
   decision records (Clark, 2026-12-21). It does not name other projects.
 - A project that follows the standard is never listed as drifting, even when most projects
   depart from it; the page then says the standard may need revising. (Not yet confirmed by Clark.)
+- The model drafts a proposed standard's wording; Clark edits and approves it through the
+  standards review (Clark, 2026-12-21). The proposal cites only a count, `applied:N-of-M`,
+  because the records behind it are private inputs. No check can re-read them, so the review
+  is the only check on such a proposal. The count must be a majority of at least three
+  projects. (Citing a count in place of documents is not yet confirmed by Clark.)
 - A decision record must itself say when a later decision replaces it. A later ADR that changes
   an earlier ADR not marked superseded is a consistency finding (Clark, 2026-12-20). The answer
   in the project is one line in the earlier record, such as "Superseded by ADR 027".
@@ -68,9 +73,10 @@ The goal is to stop best practices drifting between projects' ADRs.
    judges each pair three times as the same answer, a different one, or unrelated. The
    application then counts; the model never names who drifts. The page is one section for the
    whole wiki and hides a topic when one of its records changes.
-4. Exceptions, contracts and the notes back to the project. Built, except drafting a proposed
-   standard: `tk decisions` reads `Exception to:` lines and lists candidate standards;
-   `tk notes REPO` writes the findings note and draft records into `docs/team-findings/`.
+4. Exceptions, contracts and the notes back to the project. Built: `tk decisions` reads
+   `Exception to:` lines and lists candidate standards; `tk notes REPO` writes the findings
+   note and draft records into `docs/team-findings/`; `tk propose TOPIC` drafts a candidate as
+   a proposed standard on a review branch of the wiki.
 
 The earlier `tk draft`, `tk preview --check` and `tk preview --stage` commands stay until steps
 2 to 4 replace them. Their quotation check is reused by the checks above.

@@ -11,6 +11,7 @@ from test_operations import clone_layout, commit
 
 import decisions
 import drafting
+import hub
 import knowledge as k
 import ingest
 import mirror
@@ -36,6 +37,8 @@ def reply(request):
             clause = data["clauses"][0]["id"] if data["clauses"] and "secrets" in name else None
             topics.append({"topic": name.capitalize(), "decisions": [d["id"] for d in rows] + [rows[0]["id"], 999], "clause": clause})
         return json.dumps({"topics": topics + [{"topic": "Reused", "decisions": [1], "clause": "no-such-clause"}]})
+    if request.startswith(decisions.PROPOSE):
+        return json.dumps({"standards": [{"title": "Keep one main branch.", "rule": "Keep one main branch and merge small changes daily."}]})
     if request.startswith(decisions.JUDGE):
         verdicts = []
         for row in json.loads(request[len(decisions.JUDGE) :]):
@@ -180,6 +183,56 @@ class Decisions(unittest.TestCase):
         page = (docs / decisions.PAGE).read_text()
         self.assertIn("## Candidate standards", page)
         self.assertIn("- [Branching model](#1): Alpha project, Beta project, Gamma project", page)
+
+    def test_a_candidate_is_drafted_as_a_proposed_standard_on_a_review_branch(self):
+        self.four()
+        decisions.run(self.root)
+        base = k.published(self.root)
+        self.sent.clear()
+        result = decisions.propose(self.root)
+        self.assertEqual((result["id"], result["branch"], result["agreeing"], result["projects"]), ("branching-model", "proposal/branching-model", 3, 4))
+        request = json.loads(self.sent[0][len(decisions.PROPOSE) :])
+        self.assertEqual(request, {"topic": "Branching model", "decisions": [TRUNK] * 3})
+        rules = k.rules(self.root, "proposal/branching-model")
+        self.assertEqual(rules["branching-model"]["status"], "proposed")
+        self.assertEqual(rules["branching-model"]["sources"], ["applied:3-of-4"])
+        self.assertEqual(rules["branching-model"]["title"], "Keep one main branch")
+        self.assertEqual(k.published(self.root), base)
+        self.assertNotIn("branching-model", k.rules(self.root, base))
+        hub.check_review(self.root, base, "proposal/branching-model")
+        with self.assertRaisesRegex(ValueError, "Already drafted"):
+            decisions.propose(self.root, "branching model")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_draft_that_names_a_project_is_refused(self):
+        self.four()
+        decisions.run(self.root)
+        with patch.object(drafting, "invoke", lambda *a, **b: json.dumps({"standards": [{"title": "Branch like Alpha", "rule": "Do what the alpha project does."}]})):
+            with self.assertRaisesRegex(ValueError, "names a project"):
+                decisions.propose(self.root)
+        self.assertFalse(k.git(self.root, "branch", "--list", "proposal/*"))
+
+    def test_nothing_is_proposed_without_a_candidate_or_for_a_changed_record(self):
+        self.standard()
+        self.project("alpha", secrets=VAULT)
+        self.project("beta", secrets=VAULT)
+        decisions.run(self.root)
+        with self.assertRaisesRegex(ValueError, "No candidate"):
+            decisions.propose(self.root)
+        repo = self.four()
+        decisions.run(self.root)
+        with self.assertRaisesRegex(ValueError, "Name one candidate: Branching model"):
+            decisions.propose(self.root, "something else")
+        k.dump(repo / "docs/adr/0001-branching.md", "# 1. About branching\n\nStatus: Accepted\n\n" + TRUNK + " Always.\n")
+        self.sent.clear()
+        with self.assertRaisesRegex(ValueError, "No candidate"):
+            decisions.propose(self.root)
+        self.assertEqual(self.sent, [])
+
+    def test_the_count_cited_must_be_a_majority_of_three_or_more(self):
+        self.assertEqual(k.applied("applied:3-of-4"), (3, 4))
+        for source in ("applied:2-of-2", "applied:2-of-4", "applied:5-of-4", "applied:0-of-3", "applied:3-of-4:x", "alpha:docs/a.md"):
+            self.assertIsNone(k.applied(source))
 
     def test_notes_are_written_into_the_checkout_and_replaced(self):
         self.standard()

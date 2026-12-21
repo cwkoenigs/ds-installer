@@ -470,6 +470,9 @@ Find previous work, follow the evidence, and check what the team has approved.
                         source += (
                             f"- [{entry['title']}](../library/{parts[1]}.md) · {state} · `{parts[2][:12]}`\n"
                         )
+                    elif knowledge.applied(pointer):
+                        count, total = knowledge.applied(pointer)
+                        source += f"- {count} of {total} ingested projects decided this the same way. Their records are private inputs, so none is cited. See Applied decisions.\n"
                     elif len(parts) == 2 and parts[1] in projects.get(parts[0], {}).get("files", {}):
                         current_blob = projects[parts[0]]["files"][parts[1]]
                         changed = "source_blobs" in r and r["source_blobs"][i] != current_blob
