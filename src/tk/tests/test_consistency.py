@@ -108,6 +108,22 @@ class Consistency(unittest.TestCase):
         self.assertIn("[Consistency report](consistency.md): 1 place where the documents disagree", home)
         self.assertLess(home.index("retrained on the first"), home.index("Consistency report"))
 
+    def test_notes_carry_the_findings_into_the_checkout(self):
+        import ingest
+        import notes
+
+        checkout = self.root.parent / "churn-model"
+        (checkout / ".git").mkdir(parents=True)
+        source = ingest.digest(("repository\0" + str(checkout)).encode())
+        k.dump(self.repo / work.RECEIPT, {"kind": "repository", "revision": "b" * 40, "branch": "main", "files": {}, "source": source})
+        consistency.run(self.root)
+        result = notes.write(self.root, checkout)
+        self.assertEqual(result["written"], ["docs/team-findings/README.md"])
+        note = (checkout / "docs/team-findings/README.md").read_text()
+        self.assertIn("## Documents that disagree with each other", note)
+        self.assertIn("- `docs/runbook.md`, line 5\n\n    > Retrain the model every Monday", note)
+        self.assertIn("main at bbbbbbbbbbbb", note)
+
     def test_a_changed_document_closes_its_findings(self):
         consistency.run(self.root)
         k.dump(self.repo / "docs/runbook.md", "# Runbook\n\n## Steps\n\nRetrain the model on the first of each month.\n")

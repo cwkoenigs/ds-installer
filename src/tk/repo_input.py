@@ -13,6 +13,7 @@ from sources import include
 MAX_FILE = 512 * 1024
 MAX_TOTAL = 16 * 1024 * 1024
 MAX_DOCS = 250
+FINDINGS = "docs/team-findings"  # where tk notes writes; never read back as project documents
 DEFAULT_ERROR = "No clear default branch. Check origin/HEAD or select a checkout with a known default."
 SOURCE_ERROR = "Use the root of a Git checkout or a GitHub or GitLab HTTPS clone URL without credentials."
 
@@ -106,6 +107,9 @@ def _eligible(path):
         "COPILOT-INSTRUCTIONS.MD",
         "GEMINI.MD",
     ):
+        return False
+    if path.startswith(FINDINGS + "/"):
+        # What tk notes wrote back is about the project, not part of it.
         return False
     return include(path) or (path.startswith("docs/") and path.lower().endswith(".txt") and safe_path(path))
 

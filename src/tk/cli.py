@@ -79,6 +79,8 @@ def parser():
         choices=("cortex", "codex", "claude"),
         help="default: TK_DRAFT_AGENT if set, else Cortex Code (Sonnet 5.5), then Codex, then Claude Code",
     )
+    p = command("notes", "write a project's open findings and draft decision records into its checkout")
+    p.add_argument("repo", type=Path, help="the project's Git checkout, as given to tk ingest")
     p = command("find", "search published knowledge, with evidence and authority labels")
     p.add_argument("words", nargs="+", metavar="query")
     p.add_argument("--limit", type=int, default=5, help="number of results (1-50)")
@@ -509,8 +511,20 @@ def render(action, data, guided=False, drafting=False):
             show("drift", f"{names[row['folder']]} on {topic['topic']}: differs from {against}")
         for note in data["notes"]:
             show("note", note)
+        for row in data["exceptions"]:
+            show("exception", f"{names[row['folder']]} to {row['clause']}: {row['reason'] or 'no reason given'}")
         show("found", f"{len(drift)} decision{'s' if len(drift) != 1 else ''} that differ{'s' if len(drift) == 1 else ''} from the team's")
         show("next", "Run tk open and choose Applied decisions. Answer each one in the project's repository.")
+        show("then", "Run tk notes REPO to write a project's open findings into its checkout.")
+    elif action == "notes":
+        for name in data["written"]:
+            show("wrote", name)
+        for name in data["removed"]:
+            show("removed", name)
+        if data["written"]:
+            show("next", f"Read {data['folder']}/README.md in the project. Nothing was committed.")
+        else:
+            show("clear", f"{data['project']} has no open findings.")
     elif action == "draft":
         for title in data["pages"]:
             show("draft", title)
@@ -741,7 +755,7 @@ def main():
         if (ROOT / ".git").exists():
             connection.route(action)
         selection = None
-        if (ROOT / ".git").exists() and action in ("check", "new", "status", "open", "preview", "find", "ingest", "draft", "curate", "decisions"):
+        if (ROOT / ".git").exists() and action in ("check", "new", "status", "open", "preview", "find", "ingest", "draft", "curate", "decisions", "notes"):
             selection = connection.activate()
             if action == "preview" or (action == "find" and (opts.draft or opts.inputs)):
                 ingest.audience(ROOT)
@@ -754,6 +768,7 @@ def main():
             "draft": lambda a: write_draft(a, machine),
             "curate": lambda a: curate(a, machine),
             "decisions": lambda a: compare(a, machine),
+            "notes": lambda a: __import__("notes").write(ROOT, a.repo),
             "find": lambda a: find(a, machine),
             "check": check,
             "record": lambda a: record(a, machine),

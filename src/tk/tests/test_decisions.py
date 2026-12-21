@@ -12,13 +12,17 @@ from test_operations import clone_layout, commit
 import decisions
 import drafting
 import knowledge as k
+import ingest
 import mirror
+import notes
+import repo_input
 import work
 
 TRUNK = "We decided to keep one main branch and merge small changes daily."
 FLOW = "We decided to use a develop branch and cut release branches from it."
 VAULT = "We decided that every secret lives in the team vault."
 DOTENV = "We decided that every secret lives in a local env file."
+EXCEPTION = "We decided to keep the env file for the vendor tool.\n\n**Exception to:** `Secrets-In-Vault`\n\nReason: the vendor tool reads only env files."
 TOPICS = {"branching": "branching model", "secrets": "where secrets are kept", "tags": "branching model"}
 
 
@@ -79,7 +83,10 @@ class Decisions(unittest.TestCase):
     def project(self, name, **records):
         repo = self.root / work.INPUT / f"{name}-0123456789ab"
         k.dump(repo / "README.md", f"# {name.capitalize()} project\n\nWhat it does.\n")
-        k.dump(repo / work.RECEIPT, {"kind": "repository", "revision": "b" * 40, "branch": "main", "files": {}})
+        checkout = self.root.parent / "checkouts" / name
+        (checkout / ".git").mkdir(parents=True, exist_ok=True)
+        source = ingest.digest(("repository\0" + str(checkout)).encode())
+        k.dump(repo / work.RECEIPT, {"kind": "repository", "revision": "b" * 40, "branch": "main", "files": {}, "source": source})
         for n, (stem, line) in enumerate(records.items(), 1):
             k.dump(repo / f"docs/adr/000{n}-{stem}.md", f"# {n}. About {stem}\n\nStatus: Accepted\n\n{line}\n")
         return repo
@@ -143,6 +150,84 @@ class Decisions(unittest.TestCase):
         page = (docs / decisions.PAGE).read_text()
         self.assertIn("- **Beta project** on [Where secrets are kept](#1): differs from standard [secrets-in-vault](standards/secrets-in-vault.md)", page)
         self.assertIn("Every secret lives in the team vault, never in a file.", page)
+
+    def test_a_recorded_exception_answers_the_drift(self):
+        self.standard()
+        self.project("alpha", secrets=VAULT)
+        self.project("beta", secrets=DOTENV, exception=EXCEPTION)
+        self.project("gamma", secrets=DOTENV, exception=EXCEPTION.replace("vendor tool", "old scanner"))
+        self.project("delta", secrets=DOTENV, other="We decided something.\n\nException to: no-such-standard, because.")
+        report = decisions.run(self.root)
+        self.assertEqual(self.drift(report), {("delta", "Where secrets are kept", "clause")})
+        self.assertEqual({(report["projects"][e["folder"]], e["clause"], e["line"]) for e in report["exceptions"]}, {("beta", "secrets-in-vault", 7), ("gamma", "secrets-in-vault", 7)})
+        self.assertTrue(any("delta: docs/adr/0002-other.md records an exception to no-such-standard" in note for note in report["notes"]))
+        docs = self.root.parent / "out"
+        mirror.write(self.root, docs)
+        page = (docs / decisions.PAGE).read_text()
+        self.assertIn("Exception recorded: the vendor tool reads only env files. ([About exception](project/beta/docs/adr/0002-exception.md#l7))", page)
+        self.assertIn("## Standards with exceptions", page)
+        self.assertIn("- **Gamma project**: the old scanner reads only env files.", page)
+        self.assertIn('the standard may need an "unless" condition', page)
+        self.assertIn("no drift found", (docs / "project/beta/index.md").read_text())
+        # Three of four projects keep an env file. Alpha follows the standard, so it is not the one drifting.
+        self.assertIn("Most projects decided differently from this standard.", page)
+
+    def test_what_most_projects_decided_without_a_standard_is_a_candidate(self):
+        self.four()
+        decisions.run(self.root)
+        docs = self.root.parent / "out"
+        mirror.write(self.root, docs)
+        page = (docs / decisions.PAGE).read_text()
+        self.assertIn("## Candidate standards", page)
+        self.assertIn("- [Branching model](#1): Alpha project, Beta project, Gamma project", page)
+
+    def test_notes_are_written_into_the_checkout_and_replaced(self):
+        self.standard()
+        self.four()
+        self.project("epsilon", secrets=DOTENV)
+        decisions.run(self.root)
+        checkouts = self.root.parent / "checkouts"
+        result = notes.write(self.root, checkouts / "delta")
+        self.assertEqual(result["written"], ["docs/team-findings/README.md", "docs/team-findings/draft-branching-model.md"])
+        self.assertFalse(result["published"])
+        folder = checkouts / "delta/docs/team-findings"
+        note, draft = (folder / "README.md").read_text(), (folder / "draft-branching-model.md").read_text()
+        self.assertIn("differs from what 3 of 4 projects decided", note)
+        self.assertIn(f"- Here: {FLOW} (`docs/adr/0001-branching.md`, line 5)", note)
+        self.assertNotIn("Alpha", note + draft)
+        self.assertIn("Status: Draft", draft)
+        self.assertIn(f"Decision: {TRUNK}", draft)
+        self.assertNotIn("Exception to:", draft)
+        # A standard can take an exception, so its draft offers one.
+        notes.write(self.root, checkouts / "epsilon")
+        draft = (checkouts / "epsilon/docs/team-findings/draft-where-secrets-are-kept.md").read_text()
+        self.assertIn("Exception to: secrets-in-vault", draft)
+        # Nothing open: nothing is written, and what an earlier run wrote is taken away.
+        self.assertEqual(notes.write(self.root, checkouts / "alpha")["written"], [])
+        self.assertFalse((checkouts / "alpha/docs").exists())
+        k.dump(self.root / work.INPUT / "delta-0123456789ab/docs/adr/0001-branching.md", f"# 1. About branching\n\nStatus: Accepted\n\n{TRUNK}\n")
+        k.dump(folder / "mine.md", "# My own note\n")
+        result = notes.write(self.root, checkouts / "delta")
+        self.assertEqual(len(result["removed"]), 2)
+        self.assertEqual([p.name for p in folder.iterdir()], ["mine.md"])
+
+    def test_notes_never_replace_a_file_tk_did_not_write(self):
+        self.four()
+        decisions.run(self.root)
+        checkout = self.root.parent / "checkouts/delta"
+        k.dump(checkout / "docs/team-findings/README.md", "# Ours\n")
+        with self.assertRaisesRegex(ValueError, "not written by tk"):
+            notes.write(self.root, checkout)
+        self.assertEqual((checkout / "docs/team-findings/README.md").read_text(), "# Ours\n")
+        self.assertEqual(len(list((checkout / "docs/team-findings").iterdir())), 1)
+        other = self.root.parent / "elsewhere"
+        (other / ".git").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "has not been ingested"):
+            notes.write(self.root, other)
+
+    def test_the_findings_folder_is_never_ingested(self):
+        self.assertFalse(repo_input._eligible("docs/team-findings/README.md"))
+        self.assertTrue(repo_input._eligible("docs/adr/0001-branching.md"))
 
     def test_one_project_is_compared_with_a_standard(self):
         self.standard()
