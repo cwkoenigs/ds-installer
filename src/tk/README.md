@@ -220,6 +220,9 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    wiki: correct the document in the project's repository, or record the
    reason in a decision record, then run `tk ingest` and `tk curate` again.
    A finding disappears as soon as one of its documents changes.
+   Runs build on each other: a document is read once and a pair of passages
+   is judged once, until the document changes. Running it again on the same
+   documents never drops a finding and can add one it missed before.
 
 These project pages and reports are local to this Mac for now. Comparing
 decisions across projects and best practice contracts are the next steps;

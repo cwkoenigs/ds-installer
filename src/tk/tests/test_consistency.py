@@ -32,6 +32,10 @@ def reply(request):
                 ]
             }
         )
+    if request.startswith(consistency.JUDGE):
+        rows = json.loads(request[len(consistency.JUDGE) :])
+        assert all("Runbook" in row["a"]["context"] + row["b"]["context"] for row in rows)
+        return json.dumps({"verdicts": [{"id": row["id"], "disagree": True, "why": "Monthly here, weekly there."} for row in rows]})
     rows = json.loads(request[len(consistency.STATEMENTS) :])
     quotes = {"README.md": "retrained on the first of each month", "docs/runbook.md": "Retrain the model every Monday"}
     documents = []
@@ -72,9 +76,9 @@ class Consistency(unittest.TestCase):
         report = consistency.run(self.root)
         self.assertEqual(report["project"], "churn-model")
         self.assertEqual(len(report["documents"]), 3)
-        # One request reads the documents, one compares the statements that were verified.
-        self.assertEqual(len(self.sent), 2)
-        self.assertNotIn("Invented.", self.sent[1])
+        # One request reads the documents, three compare the verified statements, one judges the pair.
+        self.assertEqual(len(self.sent), 5)
+        self.assertFalse(any("Invented." in request for request in self.sent[1:]))
         self.assertEqual(report["statements"], 2)
         self.assertEqual(len(report["findings"]), 1)
         found = report["findings"][0]
@@ -127,6 +131,59 @@ class Consistency(unittest.TestCase):
     def test_large_projects_are_read_in_parts_and_compared_together(self):
         with patch.object(consistency, "BATCH", 60):
             report = consistency.run(self.root)
+        self.assertEqual(len(self.sent), 7)
+        self.assertEqual(len(report["findings"]), 1)
+
+    def test_a_second_run_keeps_every_finding_and_rereads_nothing(self):
+        first = consistency.run(self.root)
+        self.sent.clear()
+        # This time the comparison finds nothing. The finding was settled, so it stays.
+        quiet = lambda *a, **kw: self.sent.append(a[2]) or json.dumps({"findings": []})  # noqa: E731
+        with patch.object(drafting, "invoke", quiet):
+            second = consistency.run(self.root)
+        self.assertEqual(len(self.sent), 3)
+        self.assertTrue(all(request.startswith(consistency.COMPARE) for request in self.sent))
+        self.assertEqual(second["findings"], first["findings"])
+        self.assertEqual(second["statements"], first["statements"])
+
+    def test_only_a_changed_document_is_read_again(self):
+        consistency.run(self.root)
+        self.sent.clear()
+        k.dump(self.repo / "docs/adr/0001-boost.md", "# 1. Use gradient boosting\n\nStatus: Superseded\n")
+        report = consistency.run(self.root)
+        reads = [request for request in self.sent if request.startswith(consistency.STATEMENTS)]
+        self.assertEqual(len(reads), 1)
+        self.assertIn("Superseded", reads[0])
+        self.assertNotIn("every Monday", reads[0])
+        self.assertEqual(len(report["findings"]), 1)
+
+    def test_a_pair_the_judge_rejects_is_not_a_finding_and_is_not_asked_again(self):
+        real = drafting.invoke
+
+        def strict(name, executable, request, timeout=180):
+            if request.startswith(consistency.JUDGE):
+                self.sent.append(request)
+                return json.dumps({"verdicts": [{"id": 1, "disagree": False, "why": "Different models."}]})
+            return real(name, executable, request, timeout)
+
+        with patch.object(drafting, "invoke", strict):
+            report = consistency.run(self.root)
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["judged"], 1)
+        self.sent.clear()
+        consistency.run(self.root)
+        self.assertFalse(any(request.startswith(consistency.JUDGE) for request in self.sent))
+        self.assertEqual(consistency.load(self.root, FOLDER)["findings"], [])
+
+    def test_an_edited_memory_is_forgotten_not_trusted(self):
+        consistency.run(self.root)
+        path = self.root / work.INPUT / consistency.CHECKS / f"{FOLDER}.memory.json"
+        memory = json.loads(path.read_text())
+        next(iter(memory["verdicts"].values()))["a"]["line"] = "<script>"
+        k.dump(path, memory)
+        self.sent.clear()
+        report = consistency.run(self.root)
+        # The edited verdict is dropped and its pair judged again; the documents are not reread.
         self.assertEqual(len(self.sent), 4)
         self.assertEqual(len(report["findings"]), 1)
 
