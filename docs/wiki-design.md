@@ -41,6 +41,12 @@ The goal is to stop best practices drifting between projects' ADRs.
 - A majority exists only when at least three projects decided a topic and more than half of them
   decided the same way; the others drift. With two projects or an even split the page says the
   projects differ and names no one (Clark, 2026-12-21).
+- Only a standard takes an exception. Drift from the majority stays listed until the project
+  aligns or the team accepts a standard for the topic (Clark, 2026-12-21).
+- What is written back to a project goes in one folder, `docs/team-findings/`, never into its
+  decision records (Clark, 2026-12-21). It does not name other projects.
+- A project that follows the standard is never listed as drifting, even when most projects
+  depart from it; the page then says the standard may need revising. (Not yet confirmed by Clark.)
 - A decision record must itself say when a later decision replaces it. A later ADR that changes
   an earlier ADR not marked superseded is a consistency finding (Clark, 2026-12-20). The answer
   in the project is one line in the earlier record, such as "Superseded by ADR 027".
@@ -62,7 +68,9 @@ The goal is to stop best practices drifting between projects' ADRs.
    judges each pair three times as the same answer, a different one, or unrelated. The
    application then counts; the model never names who drifts. The page is one section for the
    whole wiki and hides a topic when one of its records changes.
-4. Exceptions, contracts and the notes back to the project.
+4. Exceptions, contracts and the notes back to the project. Built, except drafting a proposed
+   standard: `tk decisions` reads `Exception to:` lines and lists candidate standards;
+   `tk notes REPO` writes the findings note and draft records into `docs/team-findings/`.
 
 The earlier `tk draft`, `tk preview --check` and `tk preview --stage` commands stay until steps
 2 to 4 replace them. Their quotation check is reused by the checks above.

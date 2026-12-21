@@ -9,6 +9,7 @@ standard, or from what more than half of at least three projects decided.
 
 import hashlib
 import json
+import re
 from datetime import datetime
 from urllib.parse import quote
 
@@ -24,6 +25,8 @@ RULES = 1  # raise when the instructions change, so saved topics and verdicts ar
 QUORUM = 3  # projects that must have decided a topic before most of them set a norm
 ANSWERS = ("same", "different", "unrelated")
 STATUSES = ("current", "superseded", "draft")
+# The line that ties a project's decision record to the standard it departs from.
+EXCEPTION = re.compile(r"(?im)^[\s>*_#-]*exception to\**\s*:\**\s*`?([A-Za-z0-9][A-Za-z0-9_-]*)`?[\s.:;,*–—-]*(.*)$")
 DECIDED = """You are listing the decisions recorded in one project's decision records.
 Return only a JSON object following this example structure, without prose or fences:
 {"documents":[{"source":1,"status":"current","decisions":[
@@ -111,6 +114,33 @@ def clauses(root):
         for key, r in sorted(rules.items())
         if r["status"] == "accepted"
     }
+
+
+def exceptions(docs, set_aside, known):
+    """Each "Exception to: ID" line in a current decision record, with the reason written after it."""
+    rows = []
+    for doc in docs:
+        if doc["ident"] in set_aside:
+            continue
+        for match in EXCEPTION.finditer(doc["text"]):
+            reason = match[2]
+            if not reason.strip(" *_"):
+                # The reason may be the paragraph that follows the line.
+                reason = doc["text"][match.end() :].strip().split("\n\n")[0]
+            reason = re.sub(r"(?i)^[\s*_>-]*(reason|because)\**\s*:?\**\s*", "", " ".join(reason.split())).strip(" *_")
+            rows.append(
+                {
+                    "folder": doc["folder"],
+                    "ident": doc["ident"],
+                    "rel": doc["rel"],
+                    "title": doc["title"],
+                    "line": doc["text"][: match.start(1)].count("\n") + 1,
+                    "clause": match[1].lower(),
+                    "reason": consistency.plain(reason, 300) or "",
+                    "known": match[1].lower() in known,
+                }
+            )
+    return rows
 
 
 def clause_key(clause):
@@ -253,7 +283,7 @@ def answers(sides, verdicts):
     return {key: order.setdefault(top(key), len(order) + 1) for key in keys if key in related}
 
 
-def settle(topic, items, known, verdicts):
+def settle(topic, items, known, verdicts, excepted):
     """One topic's rows, one per project, and who drifts. The counting rule lives here, not in a prompt."""
     members = [items[key] for key in topic["keys"] if key in items]
     clause = known.get(topic["clause"]) if topic["clause"] else None
@@ -278,13 +308,17 @@ def settle(topic, items, known, verdicts):
         drift = []
         if rule is not None and rule not in mine:
             drift.append("clause")
-        if norm is not None and norm not in mine:
+        # A project that follows the standard does not drift, even when most projects depart from it.
+        if norm is not None and norm not in mine and (rule is None or rule not in mine):
             drift.append("majority")
+        # A project that recorded an exception to this topic's standard has answered its drift.
+        exception = excepted.get((folder, clause["id"])) if clause and drift else None
         rows.append(
             {
                 "folder": folder,
                 "answers": sorted(mine),
-                "drift": drift,
+                "drift": [] if exception else drift,
+                "exception": exception,
                 "decisions": [
                     {key: m[key] for key in ("ident", "rel", "title", "decision", "quote", "line", "page") if key in m}
                     for m in group
@@ -460,7 +494,12 @@ def run(root, agent=None, progress=lambda text: None):
         if work.inventory(root)[0] != sources:
             raise ValueError("The documents changed during the comparison. Run it again. Nothing saved.")
         save({"signature": signature, "rows": topics})
-        shared = [row for row in (settle(topic, items, known, memory["verdicts"]) for topic in topics) if row]
+        recorded = exceptions(docs, {i for i, f in memory["decisions"].items() if f["status"] != "current"}, known)
+        for row in recorded:
+            if not row["known"]:
+                notes.append(f"{found[row['folder']]['name']}: {row['rel']} records an exception to {row['clause']}, which is not an accepted standard.")
+        excepted = {(row["folder"], row["clause"]): row for row in recorded if row["known"]}
+        shared = [row for row in (settle(topic, items, known, memory["verdicts"], excepted) for topic in topics) if row]
         placed = {d["ident"] + str(d.get("line", 0)) for t in shared for r in t["rows"] for d in r["decisions"]}
         alone = [
             {key: s[key] for key in ("folder", "ident", "rel", "title", "topic", "decision", "quote", "line", "page") if key in s}
@@ -476,6 +515,7 @@ def run(root, agent=None, progress=lambda text: None):
             "decisions": len(ordered),
             "topics": shared,
             "alone": alone,
+            "exceptions": [row for row in recorded if row["known"]],
             "notes": notes,
         }
         file = path(root)
@@ -493,6 +533,13 @@ def load(root):
             type(d.get(key, 1)) is int for key in ("line", "page")
         )
 
+    def exception(row):
+        return (
+            all(isinstance(row[key], str) for key in ("folder", "ident", "rel", "title", "clause", "reason"))
+            and type(row["line"]) is int
+            and row["folder"] in report["projects"]
+        )
+
     try:
         if file.is_symlink() or not file.is_file() or file.stat().st_size > 4_000_000:
             return None
@@ -508,6 +555,8 @@ def load(root):
             for row in topic["rows"]:
                 ok = ok and row["folder"] in report["projects"] and all(type(n) is int for n in row["answers"])
                 ok = ok and all(d in ("clause", "majority") for d in row["drift"]) and all(decision(d) for d in row["decisions"])
+                ok = ok and (row.get("exception") is None or exception(row["exception"]))
+        ok = ok and all(exception(row) and row["clause"] in report["clauses"] for row in report.get("exceptions", []))
         ok = ok and all(decision(d) and d["folder"] in report["projects"] and isinstance(d["topic"], str) for d in report["alone"])
         ok = ok and isinstance(report.get("notes", []), list) and type(report.get("decisions", 0)) is int
         return report if ok else None
@@ -519,12 +568,30 @@ def current(report, live):
     """The topics and single decisions whose records are unchanged since the run, and whether anything changed."""
     topics = []
     for topic in report["topics"]:
-        rows = [row for row in topic["rows"] if all(d["ident"] in live for d in row["decisions"])]
+        rows = [
+            row
+            for row in topic["rows"]
+            if all(d["ident"] in live for d in row["decisions"]) and (not row.get("exception") or row["exception"]["ident"] in live)
+        ]
         # A topic that lost a project's row was counted with it, so its drift no longer stands.
         if len(rows) == len(topic["rows"]):
             topics.append(topic)
     alone = [d for d in report["alone"] if d["ident"] in live]
     return topics, alone, set(report["sources"]) != set(live)
+
+
+def candidates(topics):
+    """Topics most projects decided the same way and no standard covers yet."""
+    return [topic for topic in topics if topic["norm"] is not None and not topic["clause"]]
+
+
+def held(report, live):
+    """The exceptions on record, by standard, from records unchanged since the run."""
+    by_clause = {}
+    for row in report.get("exceptions", []):
+        if row["ident"] in live:
+            by_clause.setdefault(row["clause"], []).append(row)
+    return by_clause
 
 
 def drifting(topics, folder=None):
@@ -618,12 +685,37 @@ def page(report, places, live):
         for row in topic["rows"]:
             cell = "<br>".join(f"{work.display(d['decision'])} ({link(d, row['folder'])})" for d in row["decisions"])
             note = differs(topic, row) if row["drift"] else ""
+            if row.get("exception"):
+                e = row["exception"]
+                note = f"Exception recorded: {work.display(e['reason']) or 'no reason given'} ({link(e, row['folder'])})"
             if len(row["answers"]) > 1:
                 note = (note + " · " if note else "") + "holds more than one answer; see its consistency report"
             table.append(f"| {title(row['folder'])} | {cell} | {note} |")
         body.append("\n".join(table))
+        if topic["rule"] is not None and topic["norm"] not in (None, topic["rule"]):
+            body.append("Most projects decided differently from this standard. The standard may need revising.")
         if topic["norm"] is None and len({tuple(row["answers"]) for row in topic["rows"]}) > 1:
             body.append(f"The projects differ. No answer is held by more than half of at least {QUORUM} projects, so none is named as drifting.")
+    exceptions_ = held(report, live)
+    if exceptions_:
+        body.append("## Standards with exceptions")
+    for key, rows in sorted(exceptions_.items()):
+        clause = report["clauses"][key]
+        body.append(f"### [{work.display(key)} · {work.display(clause['title'])}](standards/{quote(key)}.md)")
+        body.append("\n".join(f"- **{title(e['folder'])}**: {work.display(e['reason']) or 'no reason given'} ({link(e, e['folder'])})" for e in rows))
+        if len({e["folder"] for e in rows}) > 1:
+            body.append("More than one project holds an exception. If their reasons are alike, the standard may need an \"unless\" condition.")
+    proposed = candidates(topics)
+    if proposed:
+        body.append("## Candidate standards")
+        body.append("Most projects decided these the same way and no standard covers them yet.")
+        body.append(
+            "\n".join(
+                f"- [{work.display(topic['topic'])}](#{topics.index(topic) + 1}): "
+                + ", ".join(title(row["folder"]) for row in topic["rows"] if row["answers"] == [topic["norm"]])
+                for topic in proposed
+            )
+        )
     if alone:
         body.append("## Decided by one project only")
         for folder in sorted({d["folder"] for d in alone}, key=lambda f: title(f).lower()):

@@ -104,6 +104,7 @@ tk new                        # guided preview; confirm to create locally
 tk open                       # team website or local Zensical
 tk curate                     # check a project's documents against each other
 tk decisions                  # compare what the ingested projects decided
+tk notes ~/code/my-project    # write its open findings into docs/team-findings/
 tk preview                    # separate private work-document preview
 ```
 
@@ -239,9 +240,25 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    Drift is answered in the project's repository, like a consistency
    finding. A record is read once and a pair of decisions is judged once,
    until a record or a standard changes.
+   A project answers drift from a standard by recording an exception in a
+   decision record of its own, with a line such as
+   `Exception to: secrets-in-vault` followed by the reason. The page then
+   shows the exception in place of the drift and lists it under the
+   standard. Only a standard takes an exception; drift from the majority
+   stays listed until the project aligns or the team accepts a standard. A
+   project that follows the standard is never listed as drifting. Topics that
+   most projects decided the same way without a standard are listed as
+   candidate standards.
 
-These project pages and reports are local to this Mac for now. Writing
-findings back to the project and best practice contracts are the next steps;
+5. Run **`tk notes REPO`** to write a project's open findings into its own
+   checkout, in `docs/team-findings/`: a note listing every consistency
+   finding and drift, and a draft decision record for each drift offering
+   "align" or, where a standard exists, "record an exception". Nothing is
+   committed or pushed, `tk ingest` never reads the folder back, and each run
+   replaces what the last one wrote. Other projects are not named in it.
+
+These project pages and reports are local to this Mac for now. Drafting
+a proposed standard from a candidate is the next step;
 the design is in [docs/wiki-design.md](../../docs/wiki-design.md).
 
 ### Earlier workflow: model-drafted pages
