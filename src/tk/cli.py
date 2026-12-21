@@ -73,6 +73,12 @@ def parser():
         choices=("cortex", "codex", "claude"),
         help="default: TK_DRAFT_AGENT if set, else Cortex Code (Sonnet 5.5), then Codex, then Claude Code",
     )
+    p = command("decisions", "compare what the ingested projects decided, with each other and with accepted standards")
+    p.add_argument(
+        "--agent",
+        choices=("cortex", "codex", "claude"),
+        help="default: TK_DRAFT_AGENT if set, else Cortex Code (Sonnet 5.5), then Codex, then Claude Code",
+    )
     p = command("find", "search published knowledge, with evidence and authority labels")
     p.add_argument("words", nargs="+", metavar="query")
     p.add_argument("--limit", type=int, default=5, help="number of results (1-50)")
@@ -493,6 +499,18 @@ def render(action, data, guided=False, drafting=False):
             show("note", note)
         show("found", f"{len(found)} place{'s' if len(found) != 1 else ''} where the documents disagree")
         show("next", "Run tk open to read the report on the project's pages. Answer each one in the project's repository.")
+        show("then", "Run tk decisions to compare this project's decisions with the other projects'.")
+    elif action == "decisions":
+        names = data["projects"]
+        show("compared", f"{len(names)} project{'s' if len(names) != 1 else ''}, {data['decisions']} current decisions, {len(data['topics'])} shared topic{'s' if len(data['topics']) != 1 else ''}")
+        drift = [(topic, row) for topic in data["topics"] for row in topic["rows"] if row["drift"]]
+        for topic, row in drift:
+            against = " and ".join("standard " + topic["clause"] if d == "clause" else "most projects" for d in row["drift"])
+            show("drift", f"{names[row['folder']]} on {topic['topic']}: differs from {against}")
+        for note in data["notes"]:
+            show("note", note)
+        show("found", f"{len(drift)} decision{'s' if len(drift) != 1 else ''} that differ{'s' if len(drift) == 1 else ''} from the team's")
+        show("next", "Run tk open and choose Applied decisions. Answer each one in the project's repository.")
     elif action == "draft":
         for title in data["pages"]:
             show("draft", title)
@@ -682,6 +700,19 @@ def curate(args, machine):
     return consistency.run(ROOT, args.project, args.agent, progress)
 
 
+def compare(args, machine):
+    import decisions
+
+    def progress(text):
+        if not machine:
+            show("comparing", text)
+            sys.stdout.flush()
+
+    if not machine:
+        show("private", "Sends the text of every ingested project's decision records to the chosen CLI. Nothing will be published.")
+    return decisions.run(ROOT, args.agent, progress)
+
+
 def main():
     args = sys.argv[1:]
     machine = "--json" in args
@@ -710,7 +741,7 @@ def main():
         if (ROOT / ".git").exists():
             connection.route(action)
         selection = None
-        if (ROOT / ".git").exists() and action in ("check", "new", "status", "open", "preview", "find", "ingest", "draft", "curate"):
+        if (ROOT / ".git").exists() and action in ("check", "new", "status", "open", "preview", "find", "ingest", "draft", "curate", "decisions"):
             selection = connection.activate()
             if action == "preview" or (action == "find" and (opts.draft or opts.inputs)):
                 ingest.audience(ROOT)
@@ -722,6 +753,7 @@ def main():
             "ingest": lambda a: intake(a, machine),
             "draft": lambda a: write_draft(a, machine),
             "curate": lambda a: curate(a, machine),
+            "decisions": lambda a: compare(a, machine),
             "find": lambda a: find(a, machine),
             "check": check,
             "record": lambda a: record(a, machine),

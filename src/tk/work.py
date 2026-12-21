@@ -48,7 +48,7 @@ Stop for human review. Do not stage, commit, publish, or change source files."""
 
 
 RECEIPT = ".tk-source.json"
-DECISION_RECORD = re.compile(r"(?i)(?:^|/)(?:adrs?|decisions?)/|(?:^|/)(?:adr[-_]?)?\d{3,4}[-_][^/]+$")
+DECISION_RECORD = re.compile(r"(?i)(?:^|/)(?:adrs?|decisions?)/|(?:^|/)(?:adr[-_]?)?\d{3,4}[-_](?!\d{2}[-_])[^/]+$")  # 0007-name, not 2026-10-21-name
 
 
 def projects(root, sources):

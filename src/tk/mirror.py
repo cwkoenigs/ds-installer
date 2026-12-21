@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 import consistency
+import decisions
 import ingest
 import work
 from safety import safe_text, screen
@@ -296,6 +297,9 @@ def write(root, docs):
     sources, _ = work.inventory(root)
     menu, listing, problems, used = [], [], [], set()
     found = work.projects(root, sources)
+    applied = decisions.load(root)
+    live = {ident for project in found.values() for ident, _, record, _ in project["docs"] if record}
+    places = {}
     for folder, project in sorted(found.items(), key=lambda item: item[1]["title"].lower()):
         name = project["name"] if project["name"] not in used else folder
         used.add(name)
@@ -335,19 +339,21 @@ def write(root, docs):
         ]
         if index:
             home += ["---", "## Documents in this repository", *index]
-        checks = []
+        checks, lines = [], []
+        marks = {rel: lines_ for rel, (_, lines_) in rendered.items()}
+        places[folder] = {"title": project["title"], "base": base, "paths": paths, "marks": marks, "rels": rels}
         report = consistency.load(root, folder)
         if report:
-            marks = {rel: lines for rel, (_, lines) in rendered.items()}
             work.k.dump(
                 docs / base / consistency.PAGE,
                 consistency.page(report, project, provenance, paths, marks, rels),
             )
-            home += [
-                "## Checks on this project",
-                f"- [Consistency report]({consistency.PAGE}): {consistency.summary(report, rels)}",
-            ]
+            lines.append(f"- [Consistency report]({consistency.PAGE}): {consistency.summary(report, rels)}")
             checks = [{"Consistency report": f"{base}/{consistency.PAGE}"}]
+        if applied and folder in applied["projects"]:
+            lines.append(f"- [Applied decisions](../../{decisions.PAGE}): {decisions.summary(applied, live, folder)}")
+        if lines:
+            home += ["## Checks on this project", "\n".join(lines)]
         work.k.dump(docs / base / "index.md", "\n\n".join(home) + "\n")
         for rel, title in titles.items():
             up = posixpath.relpath("index.md", posixpath.dirname(paths[rel]) or ".")
@@ -365,4 +371,9 @@ def write(root, docs):
             + (f" and {count} document{'s' if count != 1 else ''}" if count else "")
             + (f" · {work.display(origin)}" if origin else "")
         )
+    if applied and places:
+        # One section for the whole wiki: what every project decided, side by side.
+        work.k.dump(docs / decisions.PAGE, decisions.page(applied, places, live))
+        menu.insert(0, {"Applied decisions": decisions.PAGE})
+        listing.append(f"- [Applied decisions]({decisions.PAGE}) · what the projects decided, compared")
     return menu, listing, problems

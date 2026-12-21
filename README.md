@@ -305,8 +305,21 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    A later decision record that changes an earlier one counts as a finding
    until the earlier record says it was superseded.
 
-These project pages and reports are local to this Mac for now. Comparing
-decisions across projects and best practice contracts are the next steps;
+4. Run **`tk decisions`** to compare what the ingested projects decided. It
+   reads decision records only, from every ingested project, and sends their
+   text to the CLI you chose. The result is one **Applied decisions** page
+   for the whole wiki: decisions on the same question side by side, one row
+   per project, each linked to the passage it was read from. A project
+   counts as drifting when its decision departs from an accepted standard, or
+   from what more than half of at least three projects decided. With two
+   projects, or an even split, the page says the projects differ and names
+   no one. Records marked superseded or draft are not compared.
+   Drift is answered in the project's repository, like a consistency
+   finding. A record is read once and a pair of decisions is judged once,
+   until a record or a standard changes.
+
+These project pages and reports are local to this Mac for now. Writing
+findings back to the project and best practice contracts are the next steps;
 the design is in [docs/wiki-design.md](docs/wiki-design.md).
 
 ### Earlier workflow: model-drafted pages

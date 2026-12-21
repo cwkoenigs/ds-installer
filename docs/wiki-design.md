@@ -36,6 +36,11 @@ The goal is to stop best practices drifting between projects' ADRs.
 - A contract clause lists the projects holding exceptions and their reasons. Several projects with
   the same exception means the clause needs an "unless…" condition.
 - The only human approval is on contract wording. Project content is never gated.
+- A contract clause is an accepted standard: one rule per page, its ID the clause ID. There is
+  no second system (Clark, 2026-12-21). A project departing from one is drift.
+- A majority exists only when at least three projects decided a topic and more than half of them
+  decided the same way; the others drift. With two projects or an even split the page says the
+  projects differ and names no one (Clark, 2026-12-21).
 - A decision record must itself say when a later decision replaces it. A later ADR that changes
   an earlier ADR not marked superseded is a consistency finding (Clark, 2026-12-20). The answer
   in the project is one line in the earlier record, such as "Superseded by ADR 027".
@@ -51,7 +56,12 @@ The goal is to stop best practices drifting between projects' ADRs.
    The comparison runs three times and each candidate pair is then judged once with the lines
    around both passages. Statements and verdicts are kept per document version, so a rerun on
    unchanged documents keeps every finding.
-3. Applied decisions, with drift against contracts and against the majority.
+3. Applied decisions, with drift against contracts and against the majority: `tk decisions`.
+   Built. The model lists what each current decision record decided, each tied to a checked
+   quotation, groups decisions from different projects that answer the same question, and
+   judges each pair three times as the same answer, a different one, or unrelated. The
+   application then counts; the model never names who drifts. The page is one section for the
+   whole wiki and hides a topic when one of its records changes.
 4. Exceptions, contracts and the notes back to the project.
 
 The earlier `tk draft`, `tk preview --check` and `tk preview --stage` commands stay until steps

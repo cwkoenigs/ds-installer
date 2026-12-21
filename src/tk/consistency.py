@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from datetime import datetime
 from urllib.parse import quote
 
@@ -295,13 +296,26 @@ def verdicts(reply, group):
     return settled
 
 
-def run(root, name=None, agent=None, progress=lambda text: None):
-    """Check one project and save its report. Raises if nothing could be checked.
+def each(work_items, job, done):
+    """Run the requests a few at a time. One unreadable reply costs that request only."""
+    with ThreadPoolExecutor(WORKERS) as pool:
+        jobs = {pool.submit(job, item): item for item in work_items}
+        try:
+            for future in as_completed(jobs):
+                try:
+                    done(jobs[future], future.result(), None)
+                except drafting.Unavailable:
+                    raise
+                except ValueError as exc:
+                    done(jobs[future], None, exc)
+        except BaseException:
+            pool.shutdown(cancel_futures=True)
+            raise
 
-    Runs build on each other: a document is read once, a pair of passages is judged once, and
-    both are kept until the document changes. So a second run on the same documents cannot
-    lose a finding. It can add one the comparison missed before.
-    """
+
+@contextmanager
+def session(root, agent):
+    """One model run at a time on this wiki's private inputs. Yields the CLI to use."""
     choices = drafting.agents()
     agent = agent or next(iter(choices), None)
     if agent not in choices:
@@ -315,6 +329,19 @@ def run(root, name=None, agent=None, progress=lambda text: None):
             raise ValueError("A model run is already in progress. Wait for it to finish.") from None
         ingest.audience(root)
         ingest.check_private(root, [])
+        yield agent, choices[agent]
+    finally:
+        os.close(fd)
+
+
+def run(root, name=None, agent=None, progress=lambda text: None):
+    """Check one project and save its report. Raises if nothing could be checked.
+
+    Runs build on each other: a document is read once, a pair of passages is judged once, and
+    both are kept until the document changes. So a second run on the same documents cannot
+    lose a finding. It can add one the comparison missed before.
+    """
+    with session(root, agent) as (agent, executable):
         sources, _ = work.inventory(root)
         found = work.projects(root, sources)
         folder = choose(found, name)
@@ -326,23 +353,7 @@ def run(root, name=None, agent=None, progress=lambda text: None):
         memory = remembered(root, folder, set(texts))
 
         def ask(prompt, rows):
-            return drafting.invoke(agent, choices[agent], prompt + json.dumps(rows, ensure_ascii=False), TIMEOUT)
-
-        def each(work_items, job, done):
-            """Run the requests a few at a time. One unreadable reply costs that request only."""
-            with ThreadPoolExecutor(WORKERS) as pool:
-                jobs = {pool.submit(job, item): item for item in work_items}
-                try:
-                    for future in as_completed(jobs):
-                        try:
-                            done(jobs[future], future.result(), None)
-                        except drafting.Unavailable:
-                            raise
-                        except ValueError as exc:
-                            done(jobs[future], None, exc)
-                except BaseException:
-                    pool.shutdown(cancel_futures=True)
-                    raise
+            return drafting.invoke(agent, executable, prompt + json.dumps(rows, ensure_ascii=False), TIMEOUT)
 
         def save():
             path = store(root) / f"{folder}.memory.json"
@@ -481,8 +492,6 @@ def run(root, name=None, agent=None, progress=lambda text: None):
         work.k.dump(path, report)
         path.chmod(0o600)
         return dict(report, published=False)
-    finally:
-        os.close(fd)
 
 
 def load(root, folder):
