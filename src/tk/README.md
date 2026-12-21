@@ -223,6 +223,8 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    Runs build on each other: a document is read once and a pair of passages
    is judged once, until the document changes. Running it again on the same
    documents never drops a finding and can add one it missed before.
+   A later decision record that changes an earlier one counts as a finding
+   until the earlier record says it was superseded.
 
 These project pages and reports are local to this Mac for now. Comparing
 decisions across projects and best practice contracts are the next steps;

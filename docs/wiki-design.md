@@ -36,6 +36,9 @@ The goal is to stop best practices drifting between projects' ADRs.
 - A contract clause lists the projects holding exceptions and their reasons. Several projects with
   the same exception means the clause needs an "unless…" condition.
 - The only human approval is on contract wording. Project content is never gated.
+- A decision record must itself say when a later decision replaces it. A later ADR that changes
+  an earlier ADR not marked superseded is a consistency finding (Clark, 2026-12-20). The answer
+  in the project is one line in the earlier record, such as "Superseded by ADR 027".
 
 ## Build order
 
