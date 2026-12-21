@@ -66,6 +66,13 @@ def parser():
         choices=("cortex", "codex", "claude"),
         help="default: TK_DRAFT_AGENT if set, else Cortex Code (Sonnet 5.5), then Codex, then Claude Code",
     )
+    p = command("curate", "check a project's documents against each other and add the report to its pages")
+    p.add_argument("project", nargs="?", help="ingested project name (default: the only one)")
+    p.add_argument(
+        "--agent",
+        choices=("cortex", "codex", "claude"),
+        help="default: TK_DRAFT_AGENT if set, else Cortex Code (Sonnet 5.5), then Codex, then Claude Code",
+    )
     p = command("find", "search published knowledge, with evidence and authority labels")
     p.add_argument("words", nargs="+", metavar="query")
     p.add_argument("--limit", type=int, default=5, help="number of results (1-50)")
@@ -477,7 +484,16 @@ def show_collection(collection):
 
 
 def render(action, data, guided=False, drafting=False):
-    if action == "draft":
+    if action == "curate":
+        found = data["findings"]
+        show("checked", f"{data['project']}: {len(data['documents'])} documents, {data['statements']} statements compared")
+        for item in found:
+            show("differs", f"{item['topic']}: {item['a']['rel']} and {item['b']['rel']}")
+        for note in data["notes"]:
+            show("note", note)
+        show("found", f"{len(found)} place{'s' if len(found) != 1 else ''} where the documents disagree")
+        show("next", "Run tk open to read the report on the project's pages. Answer each one in the project's repository.")
+    elif action == "draft":
         for title in data["pages"]:
             show("draft", title)
         for note in data["notices"]:
@@ -530,6 +546,7 @@ def render(action, data, guided=False, drafting=False):
             pass
         elif data.get("no_draft") and any(item["kind"] == "repository" for item in items):
             show("next", "Run tk open to read the project: README first, documents in the menu.")
+            show("then", "Run tk curate to check the project's documents against each other.")
         elif data.get("no_draft"):
             show("next", "Saved. Loose documents are not shown as a project; ingest their repository to read them in tk open.")
         elif data.get("agent"):
@@ -652,6 +669,19 @@ def render(action, data, guided=False, drafting=False):
                 show("next", "tk open to read the team wiki")
 
 
+def curate(args, machine):
+    import consistency
+
+    def progress(text):
+        if not machine:
+            show("checking", text)
+            sys.stdout.flush()
+
+    if not machine:
+        show("private", "Sends this project's document text to the chosen CLI. Nothing will be published.")
+    return consistency.run(ROOT, args.project, args.agent, progress)
+
+
 def main():
     args = sys.argv[1:]
     machine = "--json" in args
@@ -680,7 +710,7 @@ def main():
         if (ROOT / ".git").exists():
             connection.route(action)
         selection = None
-        if (ROOT / ".git").exists() and action in ("check", "new", "status", "open", "preview", "find", "ingest", "draft"):
+        if (ROOT / ".git").exists() and action in ("check", "new", "status", "open", "preview", "find", "ingest", "draft", "curate"):
             selection = connection.activate()
             if action == "preview" or (action == "find" and (opts.draft or opts.inputs)):
                 ingest.audience(ROOT)
@@ -691,6 +721,7 @@ def main():
             "disconnect": lambda _: connection.disconnect(),
             "ingest": lambda a: intake(a, machine),
             "draft": lambda a: write_draft(a, machine),
+            "curate": lambda a: curate(a, machine),
             "find": lambda a: find(a, machine),
             "check": check,
             "record": lambda a: record(a, machine),

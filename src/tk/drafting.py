@@ -84,7 +84,7 @@ def agents():
     return found
 
 
-def invoke(name, executable, request):
+def invoke(name, executable, request, timeout=180):
     """Use stdin, not the command line or a file in the project, for private evidence."""
     with tempfile.TemporaryDirectory(prefix="tk-draft-") as tmp:
         output = Path(tmp) / "reply.json"
@@ -151,7 +151,7 @@ def invoke(name, executable, request):
                 stderr=subprocess.PIPE,
             ) as proc:
                 try:
-                    reply, errors = proc.communicate(request.encode(), timeout=180)
+                    reply, errors = proc.communicate(request.encode(), timeout=timeout)
                 except BaseException:
                     if proc.poll() is None:
                         os.killpg(proc.pid, signal.SIGKILL)
