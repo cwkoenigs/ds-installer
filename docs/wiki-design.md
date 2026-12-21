@@ -41,7 +41,10 @@ The goal is to stop best practices drifting between projects' ADRs.
 
 1. Mirror: `tk open` shows each ingested project, README first, documents in the menu. Ingest no
    longer drafts.
-2. Consistency report per project.
+2. Consistency report per project: `tk curate`. Built. The model first lists what each
+   document states, each statement tied to a quotation that is checked word for word. It then
+   compares the statements, so a finding can only point at two checked passages. The report is
+   a page of the project and closes a finding when either document changes.
 3. Applied decisions, with drift against contracts and against the majority.
 4. Exceptions, contracts and the notes back to the project.
 

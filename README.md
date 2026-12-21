@@ -289,10 +289,20 @@ Check the folder with `tk status`. Use a separate wiki checkout per team.
    Loose documents that aren't part of a repository are saved but aren't
    shown as a project.
 
-These project pages are local to this Mac for now. Checking a project's
-documents for consistency, comparing decisions across projects and best
-practice contracts are the next steps; the design is in
-[docs/wiki-design.md](docs/wiki-design.md).
+3. Run **`tk curate`** to check a project's documents against each other
+   (`tk curate NAME` when several projects are ingested). This sends the
+   project's document text to the CLI you chose (`--agent`, or
+   `TK_DRAFT_AGENT`). The model lists where two documents disagree. A finding
+   is shown only when both passages are found word for word in the documents.
+   The result is a **Consistency report** page in the project's menu, with
+   each finding linked to both passages. There is nothing to accept in the
+   wiki: correct the document in the project's repository, or record the
+   reason in a decision record, then run `tk ingest` and `tk curate` again.
+   A finding disappears as soon as one of its documents changes.
+
+These project pages and reports are local to this Mac for now. Comparing
+decisions across projects and best practice contracts are the next steps;
+the design is in [docs/wiki-design.md](docs/wiki-design.md).
 
 ### Earlier workflow: model-drafted pages
 

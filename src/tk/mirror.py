@@ -10,6 +10,7 @@ import secrets
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+import consistency
 import ingest
 import work
 from safety import safe_text, screen
@@ -29,6 +30,7 @@ def stamp(root):
     if folder.is_symlink() or not folder.is_dir():
         return ""
     rows = sorted((p.parent.name, p.stat().st_mtime_ns) for p in folder.glob("*/" + work.RECEIPT))
+    rows += sorted((p.name, p.stat().st_mtime_ns) for p in folder.glob(consistency.CHECKS + "/*.json"))
     return hashlib.sha256(repr(rows).encode()).hexdigest()[:16]
 
 
@@ -41,7 +43,8 @@ def page(rel):
 
 def pages(rels):
     """One output path per document. Two that would share a path (spec.md, spec.rst) stay apart."""
-    paths, used = {}, set()
+    # The project's consistency report has a page of its own beside the documents.
+    paths, used = {}, {consistency.PAGE[:-3]}
 
     def route(path):
         # The site serves guide.md and guide/index.md at the same address.
@@ -311,7 +314,8 @@ def write(root, docs):
                 for rel, ident in rels.items()
             }
             anchors = {rel: headings(raw, rel) for rel, raw in texts.items()}
-            bodies = {rel: render(raw, rel, paths, anchors)[0] for rel, raw in texts.items()}
+            rendered = {rel: render(raw, rel, paths, anchors) for rel, raw in texts.items()}
+            bodies = {rel: body for rel, (body, _) in rendered.items()}
         except (OSError, ValueError) as exc:
             problems.append(f"{project['name']}: {exc}")
             continue
@@ -331,6 +335,19 @@ def write(root, docs):
         ]
         if index:
             home += ["---", "## Documents in this repository", *index]
+        checks = []
+        report = consistency.load(root, folder)
+        if report:
+            marks = {rel: lines for rel, (_, lines) in rendered.items()}
+            work.k.dump(
+                docs / base / consistency.PAGE,
+                consistency.page(report, project, provenance, paths, marks, rels),
+            )
+            home += [
+                "## Checks on this project",
+                f"- [Consistency report]({consistency.PAGE}): {consistency.summary(report, rels)}",
+            ]
+            checks = [{"Consistency report": f"{base}/{consistency.PAGE}"}]
         work.k.dump(docs / base / "index.md", "\n\n".join(home) + "\n")
         for rel, title in titles.items():
             up = posixpath.relpath("index.md", posixpath.dirname(paths[rel]) or ".")
@@ -341,7 +358,7 @@ def write(root, docs):
                 bodies[rel] or "This document is empty.",
             ]
             work.k.dump(docs / base / paths[rel], "\n\n".join(body) + "\n")
-        menu.append({project["title"]: [{"README": f"{base}/index.md"}, *tree(titles, base, paths)]})
+        menu.append({project["title"]: [{"README": f"{base}/index.md"}, *checks, *tree(titles, base, paths)]})
         count = len(titles)
         listing.append(
             f"- [{work.display(project['title'])}]({base}/index.md) · README"
