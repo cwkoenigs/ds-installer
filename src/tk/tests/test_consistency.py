@@ -76,8 +76,8 @@ class Consistency(unittest.TestCase):
         report = consistency.run(self.root)
         self.assertEqual(report["project"], "churn-model")
         self.assertEqual(len(report["documents"]), 3)
-        # One request reads the documents, three compare the verified statements, one judges the pair.
-        self.assertEqual(len(self.sent), 5)
+        # One request reads the documents, three compare the verified statements, three judge the pair.
+        self.assertEqual(len(self.sent), 7)
         self.assertFalse(any("Invented." in request for request in self.sent[1:]))
         self.assertEqual(report["statements"], 2)
         self.assertEqual(len(report["findings"]), 1)
@@ -131,8 +131,19 @@ class Consistency(unittest.TestCase):
     def test_large_projects_are_read_in_parts_and_compared_together(self):
         with patch.object(consistency, "BATCH", 60):
             report = consistency.run(self.root)
-        self.assertEqual(len(self.sent), 7)
+        self.assertEqual(len(self.sent), 9)
         self.assertEqual(len(report["findings"]), 1)
+
+    def test_a_split_verdict_goes_with_the_majority(self):
+        real, answers = drafting.invoke, iter([True, False, True])
+
+        def split(name, executable, request, timeout=180):
+            if request.startswith(consistency.JUDGE):
+                return json.dumps({"verdicts": [{"id": 1, "disagree": next(answers), "why": "x"}]})
+            return real(name, executable, request, timeout)
+
+        with patch.object(drafting, "invoke", split):
+            self.assertEqual(len(consistency.run(self.root)["findings"]), 1)
 
     def test_a_second_run_keeps_every_finding_and_rereads_nothing(self):
         first = consistency.run(self.root)
@@ -175,6 +186,21 @@ class Consistency(unittest.TestCase):
         self.assertFalse(any(request.startswith(consistency.JUDGE) for request in self.sent))
         self.assertEqual(consistency.load(self.root, FOLDER)["findings"], [])
 
+    def test_new_judging_rules_judge_the_saved_pairs_again(self):
+        consistency.run(self.root)
+        self.sent.clear()
+        quiet = lambda *a, **kw: self.sent.append(a[2]) or (  # noqa: E731
+            json.dumps({"verdicts": [{"id": 1, "disagree": False, "why": "Now allowed."}]})
+            if a[2].startswith(consistency.JUDGE)
+            else json.dumps({"findings": []})
+        )
+        with patch.object(consistency, "RULES", consistency.RULES + 1), patch.object(drafting, "invoke", quiet):
+            report = consistency.run(self.root)
+        judged = [request for request in self.sent if request.startswith(consistency.JUDGE)]
+        self.assertEqual(len(judged), 3)
+        self.assertIn('"role": "project README"', judged[0])
+        self.assertEqual(report["findings"], [])
+
     def test_an_edited_memory_is_forgotten_not_trusted(self):
         consistency.run(self.root)
         path = self.root / work.INPUT / consistency.CHECKS / f"{FOLDER}.memory.json"
@@ -184,7 +210,7 @@ class Consistency(unittest.TestCase):
         self.sent.clear()
         report = consistency.run(self.root)
         # The edited verdict is dropped and its pair judged again; the documents are not reread.
-        self.assertEqual(len(self.sent), 4)
+        self.assertEqual(len(self.sent), 6)
         self.assertEqual(len(report["findings"]), 1)
 
     def test_nothing_is_saved_when_the_model_cannot_be_read(self):
