@@ -31,6 +31,7 @@ simulated deployment tools. It does not replace the installed `ck` or `tk`.
 Use synthetic data here. Agent calls and explicitly requested remote operations
 are still real.
 
+- [How it is built: the belief, the flow and the layout as trees](DESIGN.md)
 - [Where to edit, test and build](#develop-and-release-the-tools)
 - [Install for everyday use](#first-install-from-public-github)
 - [Use your existing wiki](#already-have-the-wiki-folder)
